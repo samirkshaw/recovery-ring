@@ -25,7 +25,6 @@
     <label>Your name <input type="text" name="victim_display" required></label>
     <label>Your UPI ID <input type="text" name="victim_account" placeholder="name@bank"></label>
     <label>Amount lost (₹) <input type="number" name="amount_lost" min="1"></label>
-    <label>Transaction ID, if you have it <input type="text" name="first_payment_utr" inputmode="numeric"></label>
     <label>What happened (any language) <textarea name="scam_text" rows="4" required></textarea></label>
     <label>Scammer phone number, if known <input type="text" name="phone"></label>
     <label>Link or app name, if any <input type="text" name="link"></label>
@@ -52,7 +51,7 @@ function body(fd) {
   const g = (k) => (fd.get(k) || '').toString().trim();
   return {
     victim_display: g('victim_display'), victim_account: g('victim_account') || null, amount_lost: g('amount_lost') || null,
-    first_payment_utr: g('first_payment_utr') || null, scam_text: g('scam_text'), language: g('language') || 'en',
+    scam_text: g('scam_text'), language: g('language') || 'en',
     scammer_phones: g('phone') ? [g('phone')] : [], urls: g('link').startsWith('http') ? [g('link')] : [], apk: g('link') && !g('link').startsWith('http') ? g('link') : null,
     assisted: fd.get('assisted') === 'on', consent: { trace: fd.get('c_trace') === 'on', share: fd.get('c_share') === 'on', link: fd.get('c_link') === 'on' },
   };

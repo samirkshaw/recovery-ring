@@ -45,6 +45,7 @@ const table = (head, rows) => rows.length ? `<table><thead><tr>${head.map((h) =>
 const consentPills = (c) => ['trace', 'share', 'link'].map((k) => `<span class="pill ${c[k] ? 'good' : 'bad'}">${k}${c[k] ? '' : ' off'}</span>`).join(' ');
 
 function graph(ring) {
+  if (!ring.edges?.length) return '<div class="empty">No active traced edges.</div>';
   const agg = new Map();
   for (const e of ring.edges) { const k = e.from + '>' + e.to; agg.set(k, (agg.get(k) || 0) + e.amount); }
   const edges = [...agg].map(([k, amount]) => ({ from: k.split('>')[0], to: k.split('>')[1], amount }));

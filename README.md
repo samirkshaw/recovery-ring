@@ -7,7 +7,7 @@ A UPI fraud-ring tracing and recovery agent, built on TrueForge. It reads victim
 - `public/` officer dashboard, victim status page (English, Bengali, Hindi, consent switches), offline-capable report form.
 - `skills/` six skills for the agent. `agent/instructions.md` agent instructions and sub-agent roles.
 - `data/` generated synthetic ledger (406 transactions, 85 accounts, 3 rings) and 9 victim reports.
-- `tests/` 26 tests: `npm test`.
+- `tests/` 39 tests: `npm test`.
 
 ## Run it (Windows PowerShell)
 Needs Node 22.14 or newer.
@@ -31,15 +31,15 @@ Third window: `npx @truefoundry/trueforge@latest`, then open http://localhost:87
 1. Settings → Connectors → Add MCP server, twice, Auth type **None**:
    - `<tunnel>/ledger/mcp`
    - `<tunnel>/cases/mcp`
-2. Settings → Sandbox providers → Daytona (your API key).
+2. *(Optional)* Settings → Sandbox providers — client-side sandbox FIFO/scoring workflows are retired; tracing and scoring run server-side.
 3. Build Agent → paste `agent/instructions.md`. Add each folder in `skills/` as a skill.
-4. Select MCP Tools: enable all tools from both servers. In the shield menu, mark `send_freeze_request`, `file_complaint_packet`, `notify_linked_victims`, `confirm_mule` as needing approval. These four already declare themselves irreversible. The bookkeeping tools are unlabeled and run without a pause, by design.
+4. Select MCP Tools: enable all tools from both servers (`find_transaction`, `get_account_transactions`, `trace_funds`, `verify_recoverability` on `/ledger/mcp`, plus `/cases/mcp` tools). In the shield menu, mark `send_freeze_request`, `file_complaint_packet`, `notify_linked_victims`, `confirm_mule` as needing approval. These four already declare themselves irreversible. The bookkeeping tools are unlabeled and run without a pause, by design.
 5. Runtime Config → turn on Dynamic sub-agents.
 6. Start a new chat: "Open the pending reports, trace each one, and tell me which accounts to freeze first."
 
 ## Demo flow
 1. Agent opens cases, reads Bengali and Hindi reports, asks for what is missing (V-cases with missing transaction ID).
-2. Traces and scores; sandbox result is checked against the server.
+2. Server traces and scores (`trace_funds` and `verify_recoverability`) under active trace consent, surfacing any merchant counter-evidence signals.
 3. Links cases into a ring; weak script-only links are flagged for review.
 4. Freeze request shows the account first; you approve or deny.
 5. Open the dashboard (updates every 3 seconds) and a victim status page. Turn link consent off and watch the case leave the ring.

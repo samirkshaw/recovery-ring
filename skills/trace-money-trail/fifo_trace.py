@@ -1,7 +1,6 @@
-"""FIFO trace of one victim payment. Pure Python, no packages.
-Usage inside the sandbox: python fifo_trace.py <origin_utr> <transactions.json>
-transactions.json is a list of {id,time,from,to,amount} sorted by time (ISO strings in the same offset),
-built from the get_account_transactions results you collected."""
+"""RETIRED FOR AGENT WORKFLOWS: Client-side downstream FIFO tracing has been replaced
+by the consent-enforced server-side `trace_funds` MCP tool. Kept only as a legacy
+offline reference; downstream `get_account_transactions` scraping is disabled."""
 import json, sys
 
 def trace(origin_id, txs):

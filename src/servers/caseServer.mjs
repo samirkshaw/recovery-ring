@@ -19,19 +19,26 @@ export function buildCaseServer() {
   reg('list_submissions', 'List victim submissions waiting to be processed. Optionally filter by status (pending or picked).', { status: z.enum(['pending', 'picked']).optional() }, READ_ONLY, ({ status }) => C.listSubmissions(status || null));
   reg('get_submission', 'Read one victim submission in full: evidence text, scammer phone numbers, links, app name, language, whether it was submitted by a helper, and the consent choices.', { submission_id: z.string() }, READ_ONLY, ({ submission_id }) => C.getSubmission(submission_id));
   reg('create_case', 'Open a case from a submission. Fails if the victim did not consent to tracing.', { submission_id: z.string() }, null, ({ submission_id }) => C.createCase(submission_id));
-  reg('get_case', 'Read one case in full.', { case_id: z.string() }, READ_ONLY, ({ case_id }) => C.getCase(case_id));
+  reg('get_case', 'Read one case in full.', { case_id: z.string() }, READ_ONLY, ({ case_id }) => C.getCaseView(case_id));
   reg('list_cases', 'List all cases with their stage, ring and consent.', {}, READ_ONLY, () => C.listCases());
   reg(
     'update_case_fields',
-    'Save fields the Extractor found: scam_text_en (English translation of the scam message), scammer_phones, urls, apk, first_payment_utr, victim_account, amount_lost, extraction_confidence, note. Only those fields are allowed.',
+    'Save fields the Extractor found: scam_text_en (English translation of the scam message), scammer_phones, urls, apk, extraction_confidence, note. Only those fields are allowed.',
     { case_id: z.string(), fields: z.record(z.any()) },
     null,
     ({ case_id, fields }) => C.updateCaseFields(case_id, fields)
   );
+  reg(
+    'confirm_origin_payment',
+    'Confirm and link a pre-UTR consenting case\'s first_payment_utr after verifying the ledger transaction matches victim_account, amount_lost, and reported_time.',
+    { case_id: z.string(), utr: z.string() },
+    null,
+    ({ case_id, utr }) => C.confirmOriginPayment(case_id, utr)
+  );
   reg('request_missing_info', 'Ask the victim for specific missing items (for example the transaction ID). The victim sees this on their status page. Never guess a missing value.', { case_id: z.string(), items: z.array(z.string()).min(1), message: z.string().describe('Short plain-language message for the victim') }, null, ({ case_id, items, message }) => C.requestMissingInfo(case_id, items, message));
 
   // ----- tracing results and linking -----
-  reg('record_trail', 'Save the traced trail and the recoverability scores for a case. Set verified true only if your sandbox result matched verify_recoverability.', { case_id: z.string(), trail: z.record(z.any()), scores: z.record(z.any()), verified: z.boolean() }, null, ({ case_id, trail, scores, verified }) => C.recordTrail(case_id, trail, scores, verified));
+  reg('record_trail', 'Save the traced trail and the recoverability scores for a case. Set verified true when trail and scores come directly from server trace_funds and verify_recoverability.', { case_id: z.string(), trail: z.record(z.any()), scores: z.record(z.any()), verified: z.boolean() }, null, ({ case_id, trail, scores, verified }) => C.recordTrail(case_id, trail, scores, verified));
   reg('find_related_cases', 'Find other cases that share an account, phone number, link, app name or a similar scam script with this case. Strong = exact shared identifier. Weak = script similarity only, which needs officer review.' + consentNote, { case_id: z.string() }, READ_ONLY, ({ case_id }) => C.findRelated(case_id));
   reg('propose_ring', 'Group consenting cases into a suspected ring with the basis for it. Cases without link consent are skipped and reported.', { case_ids: z.array(z.string()).min(1), basis: z.string().describe('Which signals link them'), ring_id: z.string().optional() }, null, ({ case_ids, basis, ring_id }) => C.proposeRing(case_ids, basis, ring_id || null));
   reg('get_ring', 'Read a ring: its cases and the accounts seen across their trails.', { ring_id: z.string() }, READ_ONLY, ({ ring_id }) => C.getRing(ring_id));

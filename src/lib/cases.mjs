@@ -3,7 +3,7 @@
 import { db, save, nextId, audit } from './store.mjs';
 import { similarity, SCRIPT_LINK_THRESHOLD } from './similarity.mjs';
 import { poolShares } from './restitution.mjs';
-import { isSink, bankOf } from './ledger.mjs';
+import { isSink, bankOf, findTransaction } from './ledger.mjs';
 
 export class CaseError extends Error {
   constructor(code, message) {
@@ -22,6 +22,12 @@ export function getCase(case_id) {
   return c;
 }
 
+export function getCaseView(case_id) {
+  const c = getCase(case_id);
+  if (c.consent?.trace === true) return c;
+  return { ...c, trail: null, scores: null, verified: null, trace_redacted: true };
+}
+
 const compact = (c) => ({ case_id: c.case_id, victim_display: c.victim_display, amount_lost: c.amount_lost, language: c.language, stage: c.stage, ring_id: c.ring_id, consent: c.consent, needs: c.needs });
 
 // ---------- submissions ----------
@@ -32,10 +38,10 @@ export function addSubmission(input) {
     submission_id: id,
     victim_display: String(input.victim_display || 'Anonymous').slice(0, 80),
     victim_account: input.victim_account ? String(input.victim_account).slice(0, 80) : null,
-    amount_lost: Number(input.amount_lost) || null,
-    first_payment_utr: input.first_payment_utr ? String(input.first_payment_utr).slice(0, 30) : null,
+    amount_lost: normalizeOptionalAmount(input.amount_lost),
+    first_payment_utr: null,
     language: input.language || 'en',
-    reported_time: input.reported_time || null,
+    reported_time: normalizeOptionalReportedTime(input.reported_time),
     scam_text: String(input.scam_text || '').slice(0, 4000),
     scammer_phones: (input.scammer_phones || []).slice(0, 5),
     urls: (input.urls || []).slice(0, 5),
@@ -76,7 +82,7 @@ export function createCase(submission_id) {
     victim_display: s.victim_display,
     victim_account: s.victim_account,
     amount_lost: s.amount_lost,
-    first_payment_utr: s.first_payment_utr,
+    first_payment_utr: null,
     language: s.language,
     reported_time: s.reported_time,
     scam_text: s.scam_text,
@@ -106,7 +112,7 @@ export function listCases() {
   return Object.values(db().cases).map(compact);
 }
 
-const ALLOWED_FIELDS = new Set(['scam_text_en', 'scammer_phones', 'urls', 'apk', 'first_payment_utr', 'victim_account', 'amount_lost', 'extraction_confidence', 'note']);
+const ALLOWED_FIELDS = new Set(['scam_text_en', 'scammer_phones', 'urls', 'apk', 'extraction_confidence', 'note']);
 export function updateCaseFields(case_id, fields) {
   const c = getCase(case_id);
   for (const [k, v] of Object.entries(fields)) {
@@ -115,9 +121,37 @@ export function updateCaseFields(case_id, fields) {
     else c[k] = v;
   }
   if (c.stage === 'received') c.stage = 'extracted';
+  if (c.stage === 'paused_consent_withdrawn' && c.stage_before_pause === 'received') c.stage_before_pause = 'extracted';
   audit({ actor: 'agent', action: 'case_fields_updated', case_id, keys: Object.keys(fields) });
   save();
   return c;
+}
+
+export function confirmOriginPayment(case_id, rawUtr) {
+  const c = getCase(case_id);
+  must(c.consent?.trace === true, 'consent_missing', `Case ${c.case_id} does not have active trace consent.`);
+  must(!normalizeUtr(c.first_payment_utr), 'utr_already_confirmed', `Case ${c.case_id} already has a confirmed first_payment_utr.`);
+  const utr = normalizeUtr(rawUtr);
+  must(utr, 'invalid_utr', 'A transaction ID (utr) is required.');
+
+  const tx = findTransaction(utr);
+  must(tx, 'not_found', `No transaction with ID ${utr}.`);
+  validateOriginTransaction(c, tx);
+
+  const { cases: otherCases, unpickedSubs } = findUtrMatches(utr, c.case_id);
+  if (otherCases.some((x) => x.consent?.trace !== true) || unpickedSubs.some((s) => s.consent?.trace !== true)) {
+    throw new CaseError('consent_missing', 'This transaction belongs to a case or submission without trace consent.');
+  }
+  must(otherCases.length + unpickedSubs.length === 0, 'ambiguous_utr', `Multiple records match transaction ID ${utr}. Confirmation is blocked.`);
+
+  c.first_payment_utr = utr;
+  if (c.stage === 'received' || c.stage === 'waiting_for_victim') c.stage = 'extracted';
+  if (c.stage === 'paused_consent_withdrawn' && (c.stage_before_pause === 'received' || c.stage_before_pause === 'waiting_for_victim')) {
+    c.stage_before_pause = 'extracted';
+  }
+  audit({ actor: 'agent', action: 'origin_payment_confirmed', case_id: c.case_id, utr });
+  save();
+  return compact(c);
 }
 
 export function requestMissingInfo(case_id, items, message) {
@@ -132,11 +166,20 @@ export function requestMissingInfo(case_id, items, message) {
 
 export function recordTrail(case_id, trail, scores, verified) {
   const c = getCase(case_id);
+  must(c.consent?.trace === true, 'consent_missing', 'The victim has not consented to tracing, or has withdrawn consent. Trail was not recorded.');
+  const utr = normalizeUtr(c.first_payment_utr);
+  must(utr, 'missing_origin_utr', `Case ${c.case_id} does not have a confirmed first_payment_utr.`);
+  if (trail?.origin_id != null) {
+    must(normalizeUtr(trail.origin_id) === utr, 'unauthorized_utr', `Trail origin_id does not match case ${c.case_id}'s first_payment_utr.`);
+  }
+  const verifiedCase = assertTraceConsent(utr);
+  must(verifiedCase.case_id === c.case_id, 'ambiguous_utr', `Transaction ${utr} does not uniquely match case ${c.case_id}.`);
   c.trail = trail;
   c.scores = scores;
   c.verified = !!verified;
   c.needs = [];
   c.stage = 'traced';
+  delete c.stage_before_pause;
   audit({ actor: 'agent', action: 'trail_recorded', case_id, verified: !!verified });
   save();
   return compact(c);
@@ -144,6 +187,7 @@ export function recordTrail(case_id, trail, scores, verified) {
 
 export const trailAccounts = (c) => {
   const set = new Set();
+  if (c?.consent?.trace !== true) return set;
   for (const e of c.trail?.edges || []) {
     set.add(e.from);
     set.add(e.to);
@@ -168,10 +212,190 @@ export function setConsent(case_id, scope, value, actor = 'victim') {
     }
     c.ring_id = null;
   }
-  if (scope === 'trace' && !value) c.stage = 'paused_consent_withdrawn';
+  if (scope === 'trace' && !value) {
+    if (c.stage !== 'paused_consent_withdrawn') {
+      c.stage_before_pause = c.stage;
+      c.stage = 'paused_consent_withdrawn';
+    }
+  } else if (scope === 'trace' && value) {
+    if (c.stage === 'paused_consent_withdrawn') {
+      let restored = c.stage_before_pause || 'received';
+      if (restored === 'traced' && c.ring_id) restored = 'linked';
+      else if (restored === 'linked' && !c.ring_id) restored = c.trail ? 'traced' : 'received';
+      c.stage = restored;
+    }
+    delete c.stage_before_pause;
+  }
   audit({ actor, action: 'consent_changed', case_id, scope, value: !!value, note });
   save();
   return { case_id, consent: c.consent, note };
+}
+
+const normalizeUtr = (utr) => (typeof utr === 'string' ? utr.trim() : '');
+const normalizeAccount = (acct) => (typeof acct === 'string' ? acct.trim() : '');
+const INTAKE_LOOKBACK_MS = 48 * 3600 * 1000;
+const INTAKE_LOOKAHEAD_MS = 1 * 3600 * 1000;
+
+function normalizeOptionalAmount(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  must(Number.isFinite(num) && num > 0, 'invalid_amount', 'Case amount_lost must be a positive number.');
+  return num;
+}
+
+function normalizeOptionalReportedTime(val) {
+  if (val === null || val === undefined || val === '') return null;
+  must(typeof val === 'string', 'invalid_reported_time', 'Case reported_time must be an ISO timestamp string.');
+  const ms = Date.parse(val);
+  must(Number.isFinite(ms), 'invalid_reported_time', 'Case reported_time is not a valid timestamp.');
+  return val;
+}
+
+function reportedTimeWindow(reportedTime) {
+  const valid = normalizeOptionalReportedTime(reportedTime);
+  if (!valid) return { minMs: null, maxMs: null };
+  const ms = Date.parse(valid);
+  return { minMs: ms - INTAKE_LOOKBACK_MS, maxMs: ms + INTAKE_LOOKAHEAD_MS };
+}
+
+function findUtrMatches(utr, excludeCaseId = null) {
+  const d = db();
+  const caseSubIds = new Set(Object.values(d.cases).map((x) => x.submission_id));
+  const cases = Object.values(d.cases).filter((x) => x.case_id !== excludeCaseId && normalizeUtr(x.first_payment_utr) === utr);
+  const unpickedSubs = Object.values(d.submissions).filter(
+    (s) => !caseSubIds.has(s.submission_id) && normalizeUtr(s.first_payment_utr) === utr
+  );
+  return { cases, unpickedSubs };
+}
+
+function validateOriginTransaction(c, tx) {
+  const victimAcct = normalizeAccount(c.victim_account);
+  must(
+    victimAcct && normalizeAccount(tx.from) === victimAcct,
+    'unauthorized_utr',
+    `Transaction ${tx.id} is not an outbound payment from case ${c.case_id}'s victim_account.`
+  );
+  const expectedAmount = normalizeOptionalAmount(c.amount_lost);
+  if (expectedAmount != null) {
+    must(
+      Number(tx.amount) === expectedAmount,
+      'unauthorized_utr',
+      `Transaction ${tx.id} does not match case ${c.case_id}'s reported amount_lost.`
+    );
+  }
+  const win = reportedTimeWindow(c.reported_time);
+  if (win.minMs != null) {
+    const txMs = Date.parse(tx.time);
+    must(
+      txMs >= win.minMs && txMs <= win.maxMs,
+      'unauthorized_utr',
+      `Transaction ${tx.id} is outside case ${c.case_id}'s reported time window.`
+    );
+  }
+}
+
+function nonConsentingRecordUtrs(excludeCaseId = null) {
+  const d = db();
+  const caseSubIds = new Set(Object.values(d.cases).map((c) => c.submission_id));
+  const blocked = new Set();
+  for (const c of Object.values(d.cases)) {
+    if (c.case_id !== excludeCaseId && c.consent?.trace !== true) {
+      const u = normalizeUtr(c.first_payment_utr);
+      if (u) blocked.add(u);
+    }
+  }
+  for (const s of Object.values(d.submissions)) {
+    if (!caseSubIds.has(s.submission_id) && s.consent?.trace !== true) {
+      const u = normalizeUtr(s.first_payment_utr);
+      if (u) blocked.add(u);
+    }
+  }
+  return blocked;
+}
+
+export function assertTraceConsent(origin_utr) {
+  const utr = normalizeUtr(origin_utr);
+  must(utr, 'invalid_utr', 'A transaction ID (origin_utr) is required before tracing.');
+  const { cases, unpickedSubs } = findUtrMatches(utr);
+  must(
+    cases.length + unpickedSubs.length <= 1,
+    'ambiguous_utr',
+    `Multiple records (${[...cases.map((c) => c.case_id), ...unpickedSubs.map((s) => s.submission_id)].join(', ')}) match transaction ID ${utr}. Tracing is blocked.`
+  );
+  if (cases.length === 1) {
+    const c = cases[0];
+    must(c.consent?.trace === true, 'consent_missing', `Case ${c.case_id} does not have trace consent (current consent is false or withdrawn).`);
+    const tx = findTransaction(utr);
+    must(tx, 'not_found', `No transaction with ID ${utr}.`);
+    validateOriginTransaction(c, tx);
+    return c;
+  }
+
+  // Fail closed when no case exists; surface consent_missing if an unpicked submission explicitly denied trace consent.
+  if (unpickedSubs.length === 1 && unpickedSubs[0].consent?.trace !== true) {
+    throw new CaseError('consent_missing', 'The victim has not consented to tracing, so this transaction cannot be traced.');
+  }
+  throw new CaseError('case_not_found', `No open case matches transaction ID ${utr}.`);
+}
+
+export function assertFindTransactionAuthorized(case_id, rawUtr) {
+  const c = getCase(case_id);
+  must(c.consent?.trace === true, 'consent_missing', `Case ${c.case_id} does not have active trace consent.`);
+  const utr = normalizeUtr(rawUtr);
+  must(utr, 'invalid_utr', 'A transaction ID (utr) is required.');
+
+  const { cases: otherCases, unpickedSubs } = findUtrMatches(utr, c.case_id);
+  const knownUtr = normalizeUtr(c.first_payment_utr);
+  if (knownUtr) {
+    must(utr === knownUtr, 'unauthorized_utr', `Transaction ${utr} does not match case ${c.case_id}.`);
+    must(
+      otherCases.length + unpickedSubs.length === 0,
+      'ambiguous_utr',
+      `Multiple records match transaction ID ${utr}. Lookup is blocked.`
+    );
+    const tx = findTransaction(utr);
+    if (tx) validateOriginTransaction(c, tx);
+    return { case: c, tx };
+  }
+
+  const tx = findTransaction(utr);
+  if (!tx) {
+    if (otherCases.some((x) => x.consent?.trace !== true) || unpickedSubs.some((s) => s.consent?.trace !== true)) {
+      throw new CaseError('consent_missing', 'The victim has not consented to tracing, so this transaction cannot be verified.');
+    }
+    must(otherCases.length + unpickedSubs.length === 0, 'ambiguous_utr', `Multiple records match transaction ID ${utr}. Lookup is blocked.`);
+    return { case: c, tx: null };
+  }
+
+  validateOriginTransaction(c, tx);
+  if (otherCases.some((x) => x.consent?.trace !== true) || unpickedSubs.some((s) => s.consent?.trace !== true)) {
+    throw new CaseError('consent_missing', 'This transaction belongs to a case or submission without trace consent.');
+  }
+  must(
+    otherCases.length + unpickedSubs.length === 0,
+    'ambiguous_utr',
+    `Multiple records match transaction ID ${utr}. Lookup is blocked.`
+  );
+  return { case: c, tx };
+}
+
+export function assertAccountTxIntakeAuthorized(case_id, rawAccount, direction = 'out') {
+  const c = getCase(case_id);
+  must(c.consent?.trace === true, 'consent_missing', `Case ${c.case_id} does not have active trace consent.`);
+  must(direction === 'out', 'direction_not_allowed', 'Only outbound victim transactions (direction "out") are allowed during intake.');
+  must(!normalizeUtr(c.first_payment_utr), 'utr_already_known', `Case ${c.case_id} already has a first_payment_utr; use trace_funds instead.`);
+
+  const acct = normalizeAccount(rawAccount);
+  const victimAcct = normalizeAccount(c.victim_account);
+  must(acct && victimAcct && acct === victimAcct, 'account_mismatch', `Account does not match case ${c.case_id}'s victim_account.`);
+
+  return {
+    case: c,
+    account: acct,
+    amountLost: normalizeOptionalAmount(c.amount_lost),
+    timeWindow: reportedTimeWindow(c.reported_time),
+    blockedUtrs: nonConsentingRecordUtrs(c.case_id),
+  };
 }
 
 // ---------- linking ----------
@@ -255,10 +479,12 @@ export function computePool(frozen_account, frozen_amount, claims = null) {
   if (!list) {
     list = [];
     for (const c of Object.values(d.cases)) {
-      if (!c.trail) continue;
+      if (c.consent?.trace !== true || !c.trail) continue;
       const into = (c.trail.edges || []).filter((e) => e.to === frozen_account).reduce((s, e) => s + e.amount, 0);
       if (into > 0) list.push({ case_id: c.case_id, traced_amount: into, loss: c.amount_lost });
     }
+  } else {
+    list = list.filter((cl) => d.cases[cl?.case_id]?.consent?.trace === true);
   }
   return poolShares(frozen_amount, list);
 }
@@ -342,11 +568,25 @@ export function dashboardState() {
   const d = db();
   const rings = Object.values(d.rings).map((r) => {
     const edges = [];
-    for (const id of r.case_ids) for (const e of d.cases[id].trail?.edges || []) edges.push({ ...e, case_id: id });
+    for (const id of r.case_ids) {
+      const c = d.cases[id];
+      if (c?.consent?.trace !== true) continue;
+      for (const e of c.trail?.edges || []) edges.push({ ...e, case_id: id });
+    }
     return { ...getRing(r.ring_id), edges };
   });
   return {
-    cases: Object.values(d.cases).map((c) => ({ ...compact(c), victim_account: c.victim_account, assisted: c.assisted, verified: c.verified, top_account: c.scores?.ranking?.[0]?.account || null, expected_recoverable: c.scores?.total_expected_recoverable ?? null })),
+    cases: Object.values(d.cases).map((c) => {
+      const allowTrace = c.consent?.trace === true;
+      return {
+        ...compact(c),
+        victim_account: c.victim_account,
+        assisted: c.assisted,
+        verified: allowTrace ? c.verified : null,
+        top_account: allowTrace ? (c.scores?.ranking?.[0]?.account || null) : null,
+        expected_recoverable: allowTrace ? (c.scores?.total_expected_recoverable ?? null) : null,
+      };
+    }),
     submissions_pending: Object.values(d.submissions).filter((s) => s.status === 'pending').length,
     rings,
     freezes: d.freezes,
