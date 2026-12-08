@@ -72,31 +72,48 @@ function graph(ring) {
     const p = pos.get(n);
     const sink = n.startsWith('CASHOUT:'), victim = !incoming.has(n);
     const stroke = confirmed.has(n) ? 'var(--bad)' : sink ? 'var(--mute)' : victim ? 'var(--line)' : 'var(--accent)';
-    svg += `<rect x="${p.x}" y="${p.y}" width="120" height="24" rx="6" fill="var(--card)" stroke="${stroke}" stroke-width="${confirmed.has(n) ? 2 : 1.2}"/><text x="${p.x + 60}" y="${p.y + 16}" text-anchor="middle">${esc(sink ? n.replace('CASHOUT:', 'cash-out ') : short(n)).slice(0, 20)}</text>`;
+    const rawLabel = sink ? n.replace('CASHOUT:', 'cash-out ') : short(n);
+    svg += `<rect x="${p.x}" y="${p.y}" width="120" height="24" rx="6" fill="var(--card)" stroke="${stroke}" stroke-width="${confirmed.has(n) ? 2 : 1.2}"/><text x="${p.x + 60}" y="${p.y + 16}" text-anchor="middle">${esc(rawLabel.slice(0, 20))}</text>`;
   }
   return svg + '</svg>';
 }
 
+let refreshing = false;
 async function refresh() {
-  const s = await (await fetch('/api/state')).json();
-  $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString() + ` · ${s.submissions_pending} submissions waiting`;
-  $('cases').innerHTML = table(['Case', 'Victim', 'Loss', 'Stage', 'Ring', 'Consent', 'Top account to freeze', 'Expected recoverable', 'Checked'],
-    s.cases.map((c) => [c.case_id, esc(c.victim_display) + (c.assisted ? ' <span class="pill">assisted</span>' : ''), inr(c.amount_lost), `<span class="pill ${c.stage === 'waiting_for_victim' || c.stage.startsWith('paused') ? 'warn' : ''}">${esc(c.stage)}</span>${c.needs.length ? '<br><span class="mute">needs: ' + esc(c.needs.join(', ')) + '</span>' : ''}`, c.ring_id || '-', consentPills(c.consent), c.top_account ? '<code>' + esc(c.top_account) + '</code>' : '-', inr(c.expected_recoverable), c.verified ? '<span class="pill good">verified</span>' : '-']));
-  $('rings').innerHTML = s.rings.length ? s.rings.map((r) => `<h3 style="font-size:14px;margin:8px 0">${esc(r.ring_id)} <span class="pill warn">${esc(r.status)}</span> <span class="mute">${r.cases.length} cases</span></h3>
-    <div class="mute">Basis: ${esc(r.basis.map((b) => b.basis).join(' | '))}${r.withdrawn?.length ? ' · ' + r.withdrawn.length + ' case(s) withdrew link consent' : ''}</div>
-    ${graph(r)}
-    <div class="mute">Boxes with a blue outline are accounts seen in the trails; grey is a cash-out point; red outline means a confirmed mule.</div>`).join('<hr style="border:0;border-top:1px solid var(--line)">') : '<div class="empty">No rings proposed yet.</div>';
-  $('freezes').innerHTML = table(['Ref', 'Case', 'Account', 'Bank', 'At risk', 'Expected recoverable', 'Reason', 'Counter-evidence', 'Status'],
-    s.freezes.map((f) => [f.ref, f.case_id, '<code>' + esc(f.account) + '</code>', esc(f.bank), inr(f.amount_at_risk), inr(f.expected_recoverable), esc(f.reason), esc(f.counter_evidence || '-'), esc(f.status)]));
-  $('claims').innerHTML = table(['Case', 'Victim', 'Stage', 'Amount', 'Last note'], s.claims.map((c) => [c.case_id, esc(c.victim || ''), esc(c.status), inr(c.history.at(-1)?.amount), esc(c.history.at(-1)?.note || '')]));
-  $('other').innerHTML = table(['Type', 'Ref / case', 'When', 'Detail'], [
-    ...s.packets.map((p) => ['Complaint packet', p.ref + ' · ' + p.case_id, new Date(p.filed_at).toLocaleString(), esc(p.status)]),
-    ...s.notifications.map((n) => ['Ring notification', n.case_id, new Date(n.at).toLocaleString(), esc(n.message)]),
-    ...s.confirmed_mules.map((m) => ['Confirmed mule', esc(m.account), new Date(m.confirmed_at).toLocaleString(), esc(m.evidence)]),
-  ]);
-  $('audit').innerHTML = table(['Time', 'Actor', 'Action', 'Detail'], s.audit.slice().reverse().map((a) => [new Date(a.at).toLocaleTimeString(), esc(a.actor), esc(a.action), '<code>' + esc(JSON.stringify(Object.fromEntries(Object.entries(a).filter(([k]) => !['at', 'actor', 'action'].includes(k))))) + '</code>']));
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    const res = await fetch('/api/state');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const s = await res.json();
+    const caseById = new Map(s.cases.map((c) => [c.case_id, c]));
+    $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString() + ` · ${s.submissions_pending} submissions waiting`;
+    $('cases').innerHTML = table(['Case', 'Victim', 'Loss', 'Stage', 'Ring', 'Consent', 'Top account to freeze', 'Expected recoverable', 'Checked'],
+      s.cases.map((c) => [c.case_id, esc(c.victim_display) + (c.assisted ? ' <span class="pill">assisted</span>' : ''), inr(c.amount_lost), `<span class="pill ${c.stage === 'waiting_for_victim' || c.stage.startsWith('paused') ? 'warn' : ''}">${esc(c.stage)}</span>${c.needs.length ? '<br><span class="mute">needs: ' + esc(c.needs.join(', ')) + '</span>' : ''}`, c.ring_id || '-', consentPills(c.consent), c.top_account ? '<code>' + esc(c.top_account) + '</code>' : '-', inr(c.expected_recoverable), c.verified ? '<span class="pill good">verified</span>' : '-']));
+    $('rings').innerHTML = s.rings.length ? s.rings.map((r) => `<h3 style="font-size:14px;margin:8px 0">${esc(r.ring_id)} <span class="pill warn">${esc(r.status)}</span> <span class="mute">${r.cases.length} cases</span></h3>
+      <div class="mute">Basis: ${esc(r.basis.map((b) => b.basis).join(' | '))}${r.withdrawn?.length ? ' · ' + r.withdrawn.length + ' case(s) withdrew link consent' : ''}</div>
+      ${graph(r)}
+      <div class="mute">Boxes with a blue outline are accounts seen in the trails; grey is a cash-out point; red outline means a confirmed mule.</div>`).join('<hr style="border:0;border-top:1px solid var(--line)">') : '<div class="empty">No rings proposed yet.</div>';
+    $('freezes').innerHTML = table(['Ref', 'Case', 'Account', 'Bank', 'At risk', 'Expected recoverable', 'Reason', 'Counter-evidence', 'Status'],
+      s.freezes.map((f) => [f.ref, f.case_id, '<code>' + esc(f.account) + '</code>', esc(f.bank), inr(f.amount_at_risk), inr(f.expected_recoverable), esc(f.reason), esc(f.counter_evidence || '-'), esc(f.status)]));
+    $('claims').innerHTML = table(['Case', 'Victim', 'Stage', 'Amount', 'Last note'], s.claims.map((c) => [esc(c.case_id), esc(c.victim || caseById.get(c.case_id)?.victim_display || ''), esc(c.status), inr(c.history.at(-1)?.amount), esc(c.history.at(-1)?.note || '')]));
+    $('other').innerHTML = table(['Type', 'Ref / case', 'When', 'Detail'], [
+      ...s.packets.map((p) => ['Complaint packet', p.ref + ' · ' + p.case_id, new Date(p.filed_at).toLocaleString(), esc(p.status)]),
+      ...s.notifications.map((n) => ['Ring notification', n.case_id, new Date(n.at).toLocaleString(), esc(n.message)]),
+      ...s.confirmed_mules.map((m) => ['Confirmed mule', esc(m.account), new Date(m.confirmed_at).toLocaleString(), esc(m.evidence)]),
+    ]);
+    $('audit').innerHTML = table(['Time', 'Actor', 'Action', 'Detail'], s.audit.slice().reverse().map((a) => [new Date(a.at).toLocaleTimeString(), esc(a.actor), esc(a.action), '<code>' + esc(JSON.stringify(Object.fromEntries(Object.entries(a).filter(([k]) => !['at', 'actor', 'action'].includes(k))))) + '</code>']));
+  } catch (err) {
+    $('updated').textContent = `Refresh failed (${err?.message || 'network error'}) — retrying…`;
+  } finally {
+    refreshing = false;
+  }
 }
-refresh(); setInterval(refresh, 3000);
+async function poll() {
+  await refresh();
+  setTimeout(poll, 3000);
+}
+poll();
 </script>
 </body>
 </html>

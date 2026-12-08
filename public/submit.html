@@ -15,6 +15,7 @@
   label.check { display:flex; gap:10px; color:var(--ink); align-items:flex-start; } input[type=checkbox] { width:22px; height:22px; margin-top:2px; }
   button { font:inherit; padding:12px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
   .mute { color:var(--mute); font-size:14px; } #status { font-weight:600; }
+  button:disabled { opacity:0.6; cursor:not-allowed; }
 </style>
 </head>
 <body>
@@ -42,10 +43,79 @@
 </main>
 <script>
 const KEY = 'rr_queue';
+const PENDING_KEY = 'rr_pending_attempt';
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };
-const write = (q) => { try { localStorage.setItem(KEY, JSON.stringify(q)); } catch {} };
+const write = (q) => { try { localStorage.setItem(KEY, JSON.stringify(q)); return true; } catch { return false; } };
+const readPending = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null');
+    return v && typeof v.payload_sig === 'string' && typeof v.client_request_id === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+};
+let pendingAttempt = readPending();
+const writePending = (sig, reqId) => {
+  pendingAttempt = { payload_sig: sig, client_request_id: reqId };
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(pendingAttempt)); return true; } catch { return false; }
+};
+const clearPending = () => {
+  pendingAttempt = null;
+  try { localStorage.removeItem(PENDING_KEY); } catch {}
+};
 const showQueue = () => { const n = read().length; $('queue').textContent = n ? `${n} report(s) saved on this phone, waiting for the network.` : ''; };
+const sentLinks = [];
+let submitSeq = 0;
+let sending = false;
+let flushing = false;
+
+const makeQid = () => (typeof globalThis !== 'undefined' && typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+const stripQid = (item) => {
+  if (!item || typeof item !== 'object') return item;
+  const { _qid, ...payload } = item;
+  return payload;
+};
+const isRetryableHttp = (status) => status === 408 || status === 429 || status >= 500;
+const summaryText = (b) => [b?.victim_display, b?.victim_account, b?.amount_lost != null ? `₹${b.amount_lost}` : null].filter(Boolean).join(' · ') || 'submitted report';
+
+function removeFromQueue(target) {
+  let cur;
+  try {
+    cur = JSON.parse(localStorage.getItem(KEY) || '[]');
+    if (!Array.isArray(cur)) return false;
+  } catch {
+    return false;
+  }
+  let removed = false;
+  let next;
+  if (target?._qid) {
+    next = cur.filter((x) => {
+      if (!removed && x?._qid === target._qid) { removed = true; return false; }
+      return true;
+    });
+  } else {
+    const targetSig = JSON.stringify(stripQid(target));
+    next = cur.filter((x) => {
+      if (!removed && !x?._qid && JSON.stringify(stripQid(x)) === targetSig) { removed = true; return false; }
+      return true;
+    });
+  }
+  return removed ? write(next) : true;
+}
+
+function renderLinks() {
+  $('links').innerHTML = sentLinks.map((x) => {
+    if (x.type === 'ambiguous') {
+      if (x.submission_id) {
+        return `${x.queued ? 'Queued report' : 'Report'} confirmation unreadable (HTTP ${esc(x.status)}). Possible report number: <b>${esc(x.submission_id)}</b> — <a href="/status.html?sub=${encodeURIComponent(x.submission_id)}">Open your status page</a> to check before resending.`;
+      }
+      return `${x.queued ? 'Queued report' : 'Report'} status uncertain (HTTP ${esc(x.status)}, unreadable response at ${esc(x.at)}). Check with an officer or <a href="/status.html">status page</a> before resending (${esc(x.summary)}).`;
+    }
+    return `${x.queued ? 'Sent queued report.' : 'Sent.'} Your report number is <b>${esc(x.submission_id)}</b>. <a href="/status.html?sub=${encodeURIComponent(x.submission_id)}">Open your status page</a>`;
+  }).join('<br>');
+}
 
 function body(fd) {
   const g = (k) => (fd.get(k) || '').toString().trim();
@@ -58,35 +128,124 @@ function body(fd) {
 }
 
 async function send(b) {
-  const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
-  if (!r.ok) throw new Error('server');
-  return r.json();
+  const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(stripQid(b)) });
+  if (!r.ok) {
+    let msg = `Server rejected the report (HTTP ${r.status}).`;
+    try {
+      const err = await r.json();
+      if (err?.message) msg = err.message;
+      else if (err?.error) msg = err.error;
+    } catch {}
+    const e = new Error(msg);
+    e.isHttp = true;
+    e.status = r.status;
+    throw e;
+  }
+  let raw = '';
+  try {
+    raw = await r.text();
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.submission_id) {
+      throw new Error('Missing submission_id');
+    }
+    return parsed;
+  } catch {
+    const idMatch = raw.match(/\bSUB-[A-Z0-9-]+\b/i);
+    const e = new Error('Server confirmation could not be parsed.');
+    e.isAmbiguous = true;
+    e.status = r.status;
+    if (idMatch) e.submissionId = idMatch[0];
+    throw e;
+  }
 }
 
 async function flush() {
+  if (flushing) return;
   const q = read();
   if (!q.length) return;
-  const rest = [];
-  for (const item of q) {
-    try { const j = await send(item); $('links').innerHTML = `Sent. Your report number is <b>${j.submission_id}</b>. <a href="/status.html?sub=${j.submission_id}">Open your status page</a>`; $('status').textContent = 'Sent.'; }
-    catch { rest.push(item); }
+  flushing = true;
+  const seqBefore = submitSeq;
+  let sentCount = 0;
+  let ambiguousCount = 0;
+  let storageErrorCount = 0;
+  try {
+    for (const item of q) {
+      try {
+        const j = await send(item);
+        if (!removeFromQueue(item)) storageErrorCount++;
+        sentLinks.push({ type: 'sent', submission_id: j.submission_id, queued: true });
+        sentCount++;
+      } catch (e) {
+        if (e?.isAmbiguous) {
+          if (!removeFromQueue(item)) storageErrorCount++;
+          sentLinks.push({ type: 'ambiguous', queued: true, status: e.status, submission_id: e.submissionId || null, summary: summaryText(item), at: new Date().toLocaleTimeString() });
+          ambiguousCount++;
+        } else if (e?.isHttp && !isRetryableHttp(e.status)) {
+          if (!removeFromQueue(item)) storageErrorCount++;
+        }
+      }
+    }
+    showQueue();
+    if (sentCount > 0 || ambiguousCount > 0) renderLinks();
+    if (submitSeq === seqBefore && (sentCount > 0 || ambiguousCount > 0 || storageErrorCount > 0)) {
+      if (storageErrorCount > 0) {
+        $('status').textContent = (sentCount > 0 || ambiguousCount > 0)
+          ? 'Processed queued report(s), but could not update local browser storage — the local queue was not cleared.'
+          : 'Could not update the local queue in browser storage; invalid queued report(s) may remain saved locally.';
+      } else {
+        $('status').textContent = ambiguousCount > 0
+          ? 'Queued report confirmation was unreadable; check the details below before resending.'
+          : 'Sent queued report(s).';
+      }
+    }
+  } finally {
+    flushing = false;
   }
-  write(rest); showQueue();
 }
 
 $('f').onsubmit = async (e) => {
   e.preventDefault();
-  const b = body(new FormData(e.target));
+  if (sending) return;
+  const form = e.target;
+  const btn = form.querySelector('button[type="submit"]');
+  const formPayload = body(new FormData(form));
+  const sig = JSON.stringify(formPayload);
+  const existingPending = pendingAttempt || readPending();
+  const matchesPending = !!(existingPending && existingPending.payload_sig === sig);
+  if (existingPending && !matchesPending) clearPending();
+  const reqId = matchesPending ? existingPending.client_request_id : makeQid();
+  const b = { ...formPayload, client_request_id: reqId };
+  submitSeq++;
+  sending = true;
+  if (btn) btn.disabled = true;
   $('status').textContent = 'Sending...';
   try {
     const j = await send(b);
+    clearPending();
+    sentLinks.push({ type: 'sent', submission_id: j.submission_id, queued: false });
     $('status').textContent = 'Sent.';
-    $('links').innerHTML = `Your report number is <b>${j.submission_id}</b>. <a href="/status.html?sub=${j.submission_id}">Open your status page</a>`;
-    e.target.reset();
-  } catch {
-    write([...read(), b]);
-    $('status').textContent = 'No network. Saved on this phone. It will be sent automatically.';
-    e.target.reset();
+    renderLinks();
+    form.reset();
+  } catch (err) {
+    if (err?.isAmbiguous) {
+      const persisted = writePending(sig, reqId);
+      sentLinks.push({ type: 'ambiguous', queued: false, status: err.status, submission_id: err.submissionId || null, summary: summaryText(b), at: new Date().toLocaleTimeString() });
+      $('status').textContent = persisted
+        ? 'Your report may already have been received, but the server confirmation could not be read. Not queued offline to avoid duplicates.'
+        : 'Your report may already have been received, and browser storage failed to save the retry ID — retrying on this page avoids duplicates, but retrying after a page refresh may create a duplicate.';
+      renderLinks();
+    } else if (err?.isHttp) {
+      $('status').textContent = err.message || `Error (${err.status}). Please check your report and try again.`;
+    } else if (write([...read(), { ...b, _qid: reqId }])) {
+      clearPending();
+      $('status').textContent = 'No network. Saved on this phone. It will be sent automatically.';
+      form.reset();
+    } else {
+      $('status').textContent = 'No network, and local browser storage is unavailable. Keep this page open and try again.';
+    }
+  } finally {
+    sending = false;
+    if (btn) btn.disabled = false;
   }
   showQueue();
 };

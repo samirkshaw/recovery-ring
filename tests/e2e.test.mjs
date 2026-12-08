@@ -2,6 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { useTempStore, startApp, tool, rpc } from './helpers.mjs';
 import { db } from '../src/lib/store.mjs';
@@ -933,4 +934,627 @@ test('consent withdrawal and restoration preserve stage transitions, repeated to
 
   await fetch(`${app.base}/api/consent`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ case_id: v6Id, scope: 'trace', value: true }) });
   assert.equal((await T(K, 'get_case', { case_id: v6Id })).json.stage, 'freeze_sent');
+});
+
+function extractInlineScript(relPath) {
+  const html = fs.readFileSync(path.resolve(here, '..', relPath), 'utf8');
+  const m = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(m, `expected inline <script> in ${relPath}`);
+  return m[1];
+}
+
+test('submit.html handles HTTP errors, offline queuing, localStorage failures, and flush isolation without overwriting', async () => {
+  const script = extractInlineScript('public/submit.html');
+  const store = new Map();
+  let throwOnSetItem = false;
+  let fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+  const submitBtn = { disabled: false };
+  const els = {
+    status: { textContent: '' },
+    queue: { textContent: '' },
+    links: { innerHTML: '' },
+    f: {
+      onsubmit: null,
+      resetCalls: 0,
+      reset() { this.resetCalls++; },
+      querySelector(sel) { return sel === 'button[type="submit"]' ? submitBtn : null; },
+      data: {},
+    },
+  };
+  class MockFormData {
+    constructor(form) { this.d = form.data; }
+    get(k) { return this.d[k] ?? ''; }
+  }
+  const ctx = vm.createContext({
+    document: { getElementById: (id) => els[id] },
+    window: { addEventListener() {} },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { if (throwOnSetItem) throw new Error('QuotaExceededError'); store.set(k, String(v)); },
+    },
+    FormData: MockFormData,
+    fetch: (u, opts) => fetchImpl(u, opts),
+    setInterval: () => 0,
+    setTimeout: () => 0,
+    Date,
+    encodeURIComponent,
+  });
+  vm.runInContext(script, ctx);
+
+  // 1. HTTP 400 validation error displays server message, does not queue, and re-enables button.
+  els.f.data = { victim_display: 'Bad Amount', victim_account: 'victim.anita@alphabank', amount_lost: '-50', scam_text: 'x', c_trace: 'on', c_share: 'on', c_link: 'on' };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.equal(submitBtn.disabled, false);
+  assert.match(els.status.textContent, /positive number/i);
+  assert.equal(store.get('rr_queue'), undefined, 'HTTP 400 must not be queued offline');
+  assert.equal(els.f.resetCalls, 0);
+
+  // 2. Button is disabled while submission is in flight, and genuine network error queues locally.
+  let releasePending;
+  const pendingDone = new Promise((r) => { releasePending = r; });
+  fetchImpl = async () => {
+    await pendingDone;
+    throw new TypeError('Failed to fetch');
+  };
+  els.f.data = { victim_display: 'Offline User', amount_lost: '500', scam_text: 'offline test', c_trace: 'on', c_share: 'on', c_link: 'on' };
+  const netPromise = els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.equal(submitBtn.disabled, true);
+  releasePending();
+  await netPromise;
+  assert.equal(submitBtn.disabled, false);
+  assert.match(els.status.textContent, /Saved on this phone/);
+  assert.equal(JSON.parse(store.get('rr_queue')).length, 1);
+
+  // 3. localStorage failure does not falsely claim report was saved locally.
+  throwOnSetItem = true;
+  els.f.data = { victim_display: 'Storage Broken', amount_lost: '700', scam_text: 'no storage', c_trace: 'on', c_share: 'on', c_link: 'on' };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.doesNotMatch(els.status.textContent, /Saved on this phone/);
+  assert.match(els.status.textContent, /storage is unavailable/i);
+  throwOnSetItem = false;
+
+  // 4. flush() sends multiple queued reports to live /api/submit and preserves all links.
+  fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+  const qBefore = JSON.parse(store.get('rr_queue'));
+  qBefore.push({ victim_display: 'Offline Two', amount_lost: 800, scam_text: 'second queued', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true, share: true, link: true } });
+  store.set('rr_queue', JSON.stringify(qBefore));
+  await ctx.flush();
+  assert.deepEqual(JSON.parse(store.get('rr_queue')), []);
+  const subMatches = [...els.links.innerHTML.matchAll(/\/status\.html\?sub=(SUB-WEB-\d+)/g)].map((m) => m[1]);
+  assert.equal(subMatches.length, 2, 'both flushed submission links must be preserved');
+  assert.notEqual(subMatches[0], subMatches[1]);
+
+  // 5. Background flush() in flight must not overwrite a newer user submission's status message.
+  store.set('rr_queue', JSON.stringify([
+    { victim_display: 'Queued Lag', amount_lost: 900, scam_text: 'lag', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true, share: true, link: true } },
+  ]));
+  let releaseFlushFetch;
+  const flushHold = new Promise((r) => { releaseFlushFetch = r; });
+  fetchImpl = async (u, opts) => {
+    const bodyObj = JSON.parse(opts.body);
+    if (bodyObj.victim_display === 'Queued Lag') await flushHold;
+    return fetch(`${app.base}${u}`, opts);
+  };
+  const bgFlush = ctx.flush();
+  els.f.data = { victim_display: 'Newer Invalid', amount_lost: '-10', scam_text: 'invalid', c_trace: 'on' };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.match(els.status.textContent, /positive number/i);
+  releaseFlushFetch();
+  await bgFlush;
+  assert.match(els.status.textContent, /positive number/i, 'background flush must not overwrite newer submission status');
+  assert.match(els.links.innerHTML, /Sent queued report\./);
+});
+
+test('dashboard.html resolves pooled claim victim names, truncates SVG labels safely before escaping, and guards refresh', async () => {
+  const script = extractInlineScript('public/dashboard.html');
+  let initialDone;
+  const initFinished = new Promise((r) => { initialDone = r; });
+  let fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+  const els = {
+    updated: { textContent: '' },
+    cases: { innerHTML: '' },
+    rings: { innerHTML: '' },
+    freezes: { innerHTML: '' },
+    claims: { innerHTML: '' },
+    other: { innerHTML: '' },
+    audit: { innerHTML: '' },
+  };
+  const ctx = vm.createContext({
+    document: { getElementById: (id) => els[id] },
+    fetch: (u, opts) => fetchImpl(u, opts),
+    setInterval: () => 0,
+    setTimeout: () => { initialDone(); return 0; },
+    Date,
+    Map,
+    Set,
+    Object,
+    Array,
+    Number,
+    String,
+    JSON,
+    Math,
+  });
+  vm.runInContext(script, ctx);
+  await initFinished;
+
+  // 1. Live /api/state resolves Victim name for pooled recovery claim on SUB-002.
+  await ctx.refresh();
+  assert.ok(els.claims.innerHTML.includes(subs['SUB-002'].victim_display));
+  assert.match(els.updated.textContent, /^Updated /);
+
+  // 2. SVG label truncation happens before HTML escaping (never cuts &amp;/&lt;/&quot; mid-entity).
+  const svgOut = ctx.graph({
+    edges: [{ from: 'victim@bank', to: 'abcdefghijklmno<&"pqrstuvwxyz@bank', amount: 1500 }],
+    accounts: [],
+  });
+  assert.match(svgOut, /abcdefghijklmno&lt;&amp;&quot;pq<\/text>/);
+  assert.doesNotMatch(svgOut, /&(?:amp|lt|gt|quot)[^;]|&(?:a|am|l|g|q|qu|quo)(?:<|$)/);
+
+  // 3. HTTP error and network error update #updated without unhandled rejection.
+  fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  await ctx.refresh();
+  assert.match(els.updated.textContent, /Refresh failed \(HTTP 500\)/);
+
+  fetchImpl = async () => { throw new Error('socket hang up'); };
+  await ctx.refresh();
+  assert.match(els.updated.textContent, /Refresh failed \(socket hang up\)/);
+
+  // 4. Overlapping refresh() calls while a request is in flight do not trigger a second fetch.
+  let fetchCount = 0;
+  let releaseState;
+  const stateHold = new Promise((r) => { releaseState = r; });
+  fetchImpl = async () => {
+    fetchCount++;
+    await stateHold;
+    return fetch(`${app.base}/api/state`);
+  };
+  const r1 = ctx.refresh();
+  const r2 = ctx.refresh();
+  assert.equal(fetchCount, 1);
+  releaseState();
+  await Promise.all([r1, r2]);
+});
+
+test('submit.html merges concurrent queue appends, retains 408/429/5xx retries, and isolates unparseable 2xx responses', async () => {
+  const script = extractInlineScript('public/submit.html');
+  const store = new Map();
+  let fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+  const submitBtn = { disabled: false };
+  const els = {
+    status: { textContent: '' },
+    queue: { textContent: '' },
+    links: { innerHTML: '' },
+    f: {
+      onsubmit: null,
+      resetCalls: 0,
+      reset() { this.resetCalls++; },
+      querySelector(sel) { return sel === 'button[type="submit"]' ? submitBtn : null; },
+      data: {},
+    },
+  };
+  class MockFormData {
+    constructor(form) { this.d = form.data; }
+    get(k) { return this.d[k] ?? ''; }
+  }
+  const ctx = vm.createContext({
+    document: { getElementById: (id) => els[id] },
+    window: { addEventListener() {} },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+    },
+    FormData: MockFormData,
+    fetch: (u, opts) => fetchImpl(u, opts),
+    setInterval: () => 0,
+    setTimeout: () => 0,
+    Date,
+    encodeURIComponent,
+  });
+  vm.runInContext(script, ctx);
+
+  // 1. Concurrent append to rr_queue while flush() is in flight is preserved after flush() finishes.
+  store.set('rr_queue', JSON.stringify([
+    { _qid: 'q-a', victim_display: 'Queued A', amount_lost: 500, scam_text: 'queued A', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true, share: true, link: true } },
+  ]));
+  let releaseFlushA;
+  const flushHoldA = new Promise((r) => { releaseFlushA = r; });
+  fetchImpl = async (u, opts) => {
+    const bodyObj = JSON.parse(opts.body);
+    assert.equal(bodyObj._qid, undefined, 'internal _qid must be stripped before POST /api/submit');
+    if (bodyObj.victim_display === 'Queued A') {
+      await flushHoldA;
+      return fetch(`${app.base}${u}`, opts);
+    }
+    throw new TypeError('Failed to fetch');
+  };
+  const concurrentFlush = ctx.flush();
+  els.f.data = { victim_display: 'Concurrent B', amount_lost: '600', scam_text: 'offline B', c_trace: 'on', c_share: 'on', c_link: 'on' };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.match(els.status.textContent, /Saved on this phone/);
+  releaseFlushA();
+  await concurrentFlush;
+  const remainingAfterMerge = JSON.parse(store.get('rr_queue'));
+  assert.equal(remainingAfterMerge.length, 1, 'concurrently queued item must not be lost by flush()');
+  assert.equal(remainingAfterMerge[0].victim_display, 'Concurrent B');
+  assert.match(els.queue.textContent, /1 report\(s\) saved/);
+  assert.match(els.links.innerHTML, /Sent queued report\./);
+  assert.match(els.status.textContent, /Saved on this phone/);
+
+  // 2. Retryable HTTP (408, 429, 503) and network failures stay queued; permanent 4xx (400, 422) are dropped.
+  store.set('rr_queue', JSON.stringify([
+    { _qid: 'r-408', victim_display: 'Retry 408', amount_lost: 100, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+    { _qid: 'r-429', victim_display: 'Retry 429', amount_lost: 100, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+    { _qid: 'r-503', victim_display: 'Retry 503', amount_lost: 100, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+    { _qid: 'r-net', victim_display: 'Retry Net', amount_lost: 100, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+    { _qid: 'd-400', victim_display: 'Drop 400', amount_lost: -10, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+    { _qid: 'd-422', victim_display: 'Drop 422', amount_lost: 100, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+  ]));
+  fetchImpl = async (u, opts) => {
+    const b = JSON.parse(opts.body);
+    if (b.victim_display === 'Retry 408') return { ok: false, status: 408, json: async () => ({ error: 'timeout' }) };
+    if (b.victim_display === 'Retry 429') return { ok: false, status: 429, json: async () => ({ error: 'rate_limited' }) };
+    if (b.victim_display === 'Retry 503') return { ok: false, status: 503, json: async () => ({ error: 'unavailable' }) };
+    if (b.victim_display === 'Retry Net') throw new TypeError('Failed to fetch');
+    if (b.victim_display === 'Drop 422') return { ok: false, status: 422, json: async () => ({ error: 'unprocessable' }) };
+    return fetch(`${app.base}${u}`, opts);
+  };
+  await ctx.flush();
+  const retained = JSON.parse(store.get('rr_queue')).map((x) => x._qid);
+  assert.deepEqual(retained, ['r-408', 'r-429', 'r-503', 'r-net']);
+
+  // 3a. 200 OK with unparseable JSON on onsubmit is NOT queued, shows ambiguous status, and preserves check info.
+  store.set('rr_queue', '[]');
+  const resetsBeforeAmbig = els.f.resetCalls;
+  fetchImpl = async () => ({ ok: true, status: 200, text: async () => '<html>gateway ok but unreadable</html>' });
+  els.f.data = { victim_display: 'Ambiguous Person', victim_account: 'ambig@alphabank', amount_lost: '2500', scam_text: 'paid', c_trace: 'on' };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.deepEqual(JSON.parse(store.get('rr_queue')), [], '200 OK unparseable response must not be queued offline');
+  assert.equal(els.f.resetCalls, resetsBeforeAmbig, 'form must not reset on ambiguous confirmation');
+  assert.match(els.status.textContent, /may already have been received/i);
+  assert.match(els.links.innerHTML, /Ambiguous Person/);
+  assert.match(els.links.innerHTML, /ambig@alphabank/);
+  assert.match(els.links.innerHTML, /\/status\.html/);
+
+  // 3b. 200 OK with truncated JSON containing SUB-... preserves direct status link without queuing.
+  fetchImpl = async () => ({ ok: true, status: 200, text: async () => '{"submission_id":"SUB-WEB-999"' });
+  els.f.data = { victim_display: 'Partial Json', amount_lost: '1200', scam_text: 'paid', c_trace: 'on' };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.deepEqual(JSON.parse(store.get('rr_queue')), []);
+  assert.match(els.links.innerHTML, /\/status\.html\?sub=SUB-WEB-999/);
+
+  // 3c. 200 OK with unparseable JSON during flush() drops the item from rr_queue so it never auto-duplicates.
+  store.set('rr_queue', JSON.stringify([
+    { _qid: 'q-ambig', victim_display: 'Flush Ambiguous', amount_lost: 1500, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+  ]));
+  fetchImpl = async () => ({ ok: true, status: 200, text: async () => 'truncated body' });
+  await ctx.flush();
+  assert.deepEqual(JSON.parse(store.get('rr_queue')), []);
+  assert.match(els.status.textContent, /confirmation was unreadable/i);
+  assert.match(els.links.innerHTML, /Flush Ambiguous/);
+});
+
+test('submit.html prevents duplicate submissions on lost responses via client_request_id and handles removeFromQueue storage failure', async () => {
+  const script = extractInlineScript('public/submit.html');
+  const store = new Map();
+  let throwOnSetItem = false;
+  let fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+  const submitBtn = { disabled: false };
+  const els = {
+    status: { textContent: '' },
+    queue: { textContent: '' },
+    links: { innerHTML: '' },
+    f: {
+      onsubmit: null,
+      resetCalls: 0,
+      reset() { this.resetCalls++; },
+      querySelector(sel) { return sel === 'button[type="submit"]' ? submitBtn : null; },
+      data: {},
+    },
+  };
+  class MockFormData {
+    constructor(form) { this.d = form.data; }
+    get(k) { return this.d[k] ?? ''; }
+  }
+  const ctx = vm.createContext({
+    document: { getElementById: (id) => els[id] },
+    window: { addEventListener() {} },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { if (throwOnSetItem) throw new Error('QuotaExceededError'); store.set(k, String(v)); },
+    },
+    FormData: MockFormData,
+    fetch: (u, opts) => fetchImpl(u, opts),
+    setInterval: () => 0,
+    setTimeout: () => 0,
+    crypto: globalThis.crypto,
+    Date,
+    encodeURIComponent,
+  });
+  vm.runInContext(script, ctx);
+
+  // 1. Server saves submission but network drops response -> onsubmit queues with client_request_id -> flush() returns same submission_id without duplicate.
+  let savedSubId = null;
+  let sentReqId = null;
+  const pendingBefore = (await T(K, 'list_submissions', { status: 'pending' })).json.length;
+  fetchImpl = async (u, opts) => {
+    const bodyObj = JSON.parse(opts.body);
+    sentReqId = bodyObj.client_request_id;
+    assert.ok(typeof sentReqId === 'string' && sentReqId.length > 0, 'client_request_id must be sent on POST');
+    const r = await fetch(`${app.base}${u}`, opts);
+    assert.equal(r.status, 200);
+    savedSubId = (await r.json()).submission_id;
+    throw new TypeError('Failed to fetch');
+  };
+  els.f.data = { victim_display: 'Lost Response Victim', amount_lost: '4200', scam_text: 'dropped response', c_trace: 'on', c_share: 'on', c_link: 'on' };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.ok(savedSubId, 'server must have accepted the initial submission');
+  const queued = JSON.parse(store.get('rr_queue'));
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].client_request_id, sentReqId);
+  const pendingAfterDrop = (await T(K, 'list_submissions', { status: 'pending' })).json.length;
+  assert.equal(pendingAfterDrop, pendingBefore + 1);
+
+  fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+  await ctx.flush();
+  assert.deepEqual(JSON.parse(store.get('rr_queue')), []);
+  const pendingAfterFlush = (await T(K, 'list_submissions', { status: 'pending' })).json.length;
+  assert.equal(pendingAfterFlush, pendingAfterDrop, 'idempotent retry must not create a duplicate submission');
+  assert.match(els.links.innerHTML, new RegExp(savedSubId));
+
+  // 2a. removeFromQueue() storage failure after 200 OK during flush() preserves the link and warns honestly.
+  els.links.innerHTML = '';
+  store.set('rr_queue', JSON.stringify([
+    { _qid: 'fail-rm-ok', client_request_id: 'idem-fail-rm-ok', victim_display: 'Storage Fail Sent', amount_lost: 500, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+  ]));
+  throwOnSetItem = true;
+  await ctx.flush();
+  assert.equal(JSON.parse(store.get('rr_queue')).length, 1, 'queue remains intact when setItem fails');
+  assert.match(els.queue.textContent, /1 report\(s\) saved/);
+  assert.match(els.links.innerHTML, /Sent queued report\./);
+  assert.match(els.status.textContent, /could not update local browser storage/i);
+  assert.doesNotMatch(els.status.textContent, /^Sent queued report\(s\)\.$/);
+  throwOnSetItem = false;
+
+  // 2b. removeFromQueue() storage failure after permanent 400 during flush() warns honestly.
+  store.set('rr_queue', JSON.stringify([
+    { _qid: 'fail-rm-400', victim_display: 'Storage Fail 400', amount_lost: -50, scam_text: 'x', language: 'en', scammer_phones: [], urls: [], apk: null, assisted: false, consent: { trace: true } },
+  ]));
+  throwOnSetItem = true;
+  await ctx.flush();
+  assert.equal(JSON.parse(store.get('rr_queue')).length, 1);
+  assert.match(els.status.textContent, /Could not update the local queue in browser storage/i);
+});
+
+test('submit.html retains client_request_id across ambiguous responses and page refresh, preventing duplicates until confirmed or edited', async () => {
+  const script = extractInlineScript('public/submit.html');
+  const store = new Map();
+  let fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+
+  function mountSubmitPage() {
+    const submitBtn = { disabled: false };
+    const listeners = {};
+    const els = {
+      status: { textContent: '' },
+      queue: { textContent: '' },
+      links: { innerHTML: '' },
+      f: {
+        onsubmit: null,
+        resetCalls: 0,
+        reset() { this.resetCalls++; },
+        querySelector(sel) { return sel === 'button[type="submit"]' ? submitBtn : null; },
+        addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+        emit(ev) { for (const fn of listeners[ev] || []) fn(); },
+        data: {},
+      },
+    };
+    class MockFormData {
+      constructor(form) { this.d = form.data; }
+      get(k) { return this.d[k] ?? ''; }
+    }
+    const ctx = vm.createContext({
+      document: { getElementById: (id) => els[id] },
+      window: { addEventListener() {} },
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: (k) => { store.delete(k); },
+      },
+      FormData: MockFormData,
+      fetch: (u, opts) => fetchImpl(u, opts),
+      setInterval: () => 0,
+      setTimeout: () => 0,
+      crypto: globalThis.crypto,
+      Date,
+      encodeURIComponent,
+    });
+    vm.runInContext(script, ctx);
+    return { els, submitBtn };
+  }
+
+  // 1. Server accepts initial submission, but client gets an unreadable 200 OK body -> retains client_request_id.
+  const page1 = mountSubmitPage();
+  const baseData = { victim_display: 'Ambig Retry Victim', victim_account: 'ambig.retry@alphabank', amount_lost: '3100', scam_text: 'unreadable 200', c_trace: 'on', c_share: 'on', c_link: 'on' };
+  let firstReqId = null;
+  let firstSubId = null;
+  const pendingBefore = (await T(K, 'list_submissions', { status: 'pending' })).json.length;
+  fetchImpl = async (u, opts) => {
+    firstReqId = JSON.parse(opts.body).client_request_id;
+    const real = await fetch(`${app.base}${u}`, opts);
+    assert.equal(real.status, 200);
+    firstSubId = (await real.json()).submission_id;
+    return { ok: true, status: 200, text: async () => '<html>corrupted proxy response</html>' };
+  };
+  page1.els.f.data = { ...baseData };
+  await page1.els.f.onsubmit({ preventDefault() {}, target: page1.els.f });
+  assert.ok(firstReqId && firstSubId);
+  assert.equal(store.get('rr_queue'), undefined, 'ambiguous 2xx must not enter rr_queue');
+  assert.ok(store.has('rr_pending_attempt'), 'ambiguous attempt client_request_id must persist across refresh');
+  const pendingAfterAmbig = (await T(K, 'list_submissions', { status: 'pending' })).json.length;
+  assert.equal(pendingAfterAmbig, pendingBefore + 1);
+
+  // 2. Retrying the unchanged form on the same page reuses the original client_request_id -> no duplicate, then clears pending ID.
+  let retryReqId = null;
+  fetchImpl = async (u, opts) => {
+    retryReqId = JSON.parse(opts.body).client_request_id;
+    return fetch(`${app.base}${u}`, opts);
+  };
+  await page1.els.f.onsubmit({ preventDefault() {}, target: page1.els.f });
+  assert.equal(retryReqId, firstReqId, 'unchanged retry must reuse original client_request_id');
+  assert.equal((await T(K, 'list_submissions', { status: 'pending' })).json.length, pendingAfterAmbig, 'no duplicate submission created');
+  assert.match(page1.els.status.textContent, /^Sent\.$/);
+  assert.match(page1.els.links.innerHTML, new RegExp(firstSubId));
+  assert.equal(store.has('rr_pending_attempt'), false, 'confirmed 2xx must clear retained pending ID');
+
+  // 3. Ambiguous 2xx followed by simulated page refresh -> re-submitting identical data after reload STILL reuses the retained ID.
+  let refreshReqId1 = null;
+  let refreshSubId = null;
+  fetchImpl = async (u, opts) => {
+    refreshReqId1 = JSON.parse(opts.body).client_request_id;
+    const real = await fetch(`${app.base}${u}`, opts);
+    refreshSubId = (await real.json()).submission_id;
+    return { ok: true, status: 200, text: async () => '{"submission_id":"' + refreshSubId };
+  };
+  page1.els.f.data = { ...baseData, amount_lost: '3200' };
+  await page1.els.f.onsubmit({ preventDefault() {}, target: page1.els.f });
+  const pendingAfterRefreshAmbig = (await T(K, 'list_submissions', { status: 'pending' })).json.length;
+
+  // Reload with an empty form, then re-enter the exact same report field by field with input/change events.
+  const pageAfterRefresh = mountSubmitPage();
+  assert.deepEqual(pageAfterRefresh.els.f.data, {}, 'reloaded page starts with an empty form');
+  const reloadTarget = { ...baseData, amount_lost: '3200' };
+  for (const [k, v] of Object.entries(reloadTarget)) {
+    pageAfterRefresh.els.f.data[k] = v;
+    pageAfterRefresh.els.f.emit('input');
+    pageAfterRefresh.els.f.emit('change');
+    assert.ok(store.has('rr_pending_attempt'), `pending ID must stay intact during partial re-entry (${k})`);
+  }
+  let refreshReqId2 = null;
+  fetchImpl = async (u, opts) => {
+    refreshReqId2 = JSON.parse(opts.body).client_request_id;
+    return fetch(`${app.base}${u}`, opts);
+  };
+  await pageAfterRefresh.els.f.onsubmit({ preventDefault() {}, target: pageAfterRefresh.els.f });
+  assert.equal(refreshReqId2, refreshReqId1, 'retrying identical data after page refresh must reuse persisted client_request_id');
+  assert.equal((await T(K, 'list_submissions', { status: 'pending' })).json.length, pendingAfterRefreshAmbig);
+  assert.match(pageAfterRefresh.els.links.innerHTML, new RegExp(refreshSubId));
+  assert.equal(store.has('rr_pending_attempt'), false, 'confirmed 2xx clears pending attempt after reload retry');
+
+  // 4. Editing and submitting genuinely changed data clears the old pending attempt and allocates a fresh client_request_id.
+  let editReqId1 = null;
+  fetchImpl = async (u, opts) => {
+    editReqId1 = JSON.parse(opts.body).client_request_id;
+    const real = await fetch(`${app.base}${u}`, opts);
+    assert.equal(real.status, 200);
+    return { ok: true, status: 200, text: async () => 'unparseable' };
+  };
+  pageAfterRefresh.els.f.data = { ...baseData, amount_lost: '3300' };
+  await pageAfterRefresh.els.f.onsubmit({ preventDefault() {}, target: pageAfterRefresh.els.f });
+  assert.ok(store.has('rr_pending_attempt'));
+
+  pageAfterRefresh.els.f.data = { ...baseData, amount_lost: '3400' };
+  pageAfterRefresh.els.f.emit('input');
+  assert.ok(store.has('rr_pending_attempt'), 'pending ID stays until submission');
+
+  let editReqId2 = null;
+  fetchImpl = async (u, opts) => {
+    editReqId2 = JSON.parse(opts.body).client_request_id;
+    return fetch(`${app.base}${u}`, opts);
+  };
+  await pageAfterRefresh.els.f.onsubmit({ preventDefault() {}, target: pageAfterRefresh.els.f });
+  assert.notEqual(editReqId2, editReqId1, 'modified submission must allocate a fresh client_request_id');
+  assert.equal(store.has('rr_pending_attempt'), false, 'submitting changed data clears prior pending attempt');
+  assert.equal((await T(K, 'list_submissions', { status: 'pending' })).json.length, pendingAfterRefreshAmbig + 2);
+});
+
+test('addSubmission rejects client_request_id payload collisions and submit.html warns when writePending storage fails', async () => {
+  // 1. Server idempotency collision check.
+  const firstRes = await fetch(`${app.base}/api/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_request_id: 'idem-collision-1', victim_display: 'Victim One', amount_lost: 1500, scam_text: 'original story', consent: { trace: true } }),
+  });
+  assert.equal(firstRes.status, 200);
+  const firstJson = await firstRes.json();
+
+  const sameRes = await fetch(`${app.base}/api/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_request_id: 'idem-collision-1', victim_display: 'Victim One', amount_lost: '1500', scam_text: 'original story', consent: { trace: true } }),
+  });
+  assert.equal(sameRes.status, 200);
+  assert.equal((await sameRes.json()).submission_id, firstJson.submission_id);
+
+  const conflictRes = await fetch(`${app.base}/api/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_request_id: 'idem-collision-1', victim_display: 'Victim One', amount_lost: 9999, scam_text: 'different report', consent: { trace: true } }),
+  });
+  assert.equal(conflictRes.status, 400);
+  const conflictJson = await conflictRes.json();
+  assert.equal(conflictJson.error, 'idempotency_conflict');
+
+  // 2. Pending-ID localStorage failure warns clearly and retains in-memory retry ID for current page.
+  const script = extractInlineScript('public/submit.html');
+  const store = new Map();
+  let throwOnSetItem = true;
+  let fetchImpl = (u, opts) => fetch(`${app.base}${u}`, opts);
+  const submitBtn = { disabled: false };
+  const els = {
+    status: { textContent: '' },
+    queue: { textContent: '' },
+    links: { innerHTML: '' },
+    f: {
+      onsubmit: null,
+      resetCalls: 0,
+      reset() { this.resetCalls++; },
+      querySelector(sel) { return sel === 'button[type="submit"]' ? submitBtn : null; },
+      data: { victim_display: 'Pending Warn', victim_account: 'pw@alphabank', amount_lost: '1800', scam_text: 'warn test', c_trace: 'on' },
+    },
+  };
+  class MockFormData {
+    constructor(form) { this.d = form.data; }
+    get(k) { return this.d[k] ?? ''; }
+  }
+  const ctx = vm.createContext({
+    document: { getElementById: (id) => els[id] },
+    window: { addEventListener() {} },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { if (throwOnSetItem) throw new Error('QuotaExceededError'); store.set(k, String(v)); },
+      removeItem: (k) => { store.delete(k); },
+    },
+    FormData: MockFormData,
+    fetch: (u, opts) => fetchImpl(u, opts),
+    setInterval: () => 0,
+    setTimeout: () => 0,
+    crypto: globalThis.crypto,
+    Date,
+    encodeURIComponent,
+  });
+  vm.runInContext(script, ctx);
+
+  let reqId1 = null;
+  let subId1 = null;
+  const pendingBefore = (await T(K, 'list_submissions', { status: 'pending' })).json.length;
+  fetchImpl = async (u, opts) => {
+    reqId1 = JSON.parse(opts.body).client_request_id;
+    const real = await fetch(`${app.base}${u}`, opts);
+    subId1 = (await real.json()).submission_id;
+    return { ok: true, status: 200, text: async () => 'unparseable' };
+  };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.equal(store.has('rr_pending_attempt'), false);
+  assert.match(els.status.textContent, /browser storage failed to save the retry ID/i);
+  assert.match(els.status.textContent, /retrying after a page refresh may create a duplicate/i);
+
+  let reqId2 = null;
+  fetchImpl = async (u, opts) => {
+    reqId2 = JSON.parse(opts.body).client_request_id;
+    return fetch(`${app.base}${u}`, opts);
+  };
+  await els.f.onsubmit({ preventDefault() {}, target: els.f });
+  assert.equal(reqId2, reqId1, 'in-memory pending retry ID must still be reused on the current page');
+  assert.equal((await T(K, 'list_submissions', { status: 'pending' })).json.length, pendingBefore + 1);
+  assert.match(els.links.innerHTML, new RegExp(subId1));
+  assert.match(els.status.textContent, /^Sent\.$/);
 });

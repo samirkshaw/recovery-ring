@@ -33,9 +33,8 @@ const compact = (c) => ({ case_id: c.case_id, victim_display: c.victim_display, 
 // ---------- submissions ----------
 export function addSubmission(input) {
   const d = db();
-  const id = nextId('SUB-WEB');
-  d.submissions[id] = {
-    submission_id: id,
+  const clientReqId = typeof input.client_request_id === 'string' ? input.client_request_id.trim().slice(0, 80) : '';
+  const normalized = {
     victim_display: String(input.victim_display || 'Anonymous').slice(0, 80),
     victim_account: input.victim_account ? String(input.victim_account).slice(0, 80) : null,
     amount_lost: normalizeOptionalAmount(input.amount_lost),
@@ -48,6 +47,25 @@ export function addSubmission(input) {
     apk: input.apk || null,
     consent: { trace: !!input.consent?.trace, share: !!input.consent?.share, link: !!input.consent?.link },
     assisted: !!input.assisted,
+  };
+  if (clientReqId) {
+    const existing = Object.values(d.submissions).find((s) => s.client_request_id === clientReqId);
+    if (existing) {
+      const matches = Object.keys(normalized).every((k) => {
+        if (k === 'consent' || Array.isArray(normalized[k])) {
+          return JSON.stringify(existing[k] ?? null) === JSON.stringify(normalized[k]);
+        }
+        return (existing[k] ?? null) === (normalized[k] ?? null);
+      });
+      must(matches, 'idempotency_conflict', 'A different report already used this request ID.');
+      return existing;
+    }
+  }
+  const id = nextId('SUB-WEB');
+  d.submissions[id] = {
+    submission_id: id,
+    ...(clientReqId ? { client_request_id: clientReqId } : {}),
+    ...normalized,
     status: 'pending',
     received_at: new Date().toISOString(),
   };
