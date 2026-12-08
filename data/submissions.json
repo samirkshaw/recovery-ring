@@ -1,0 +1,213 @@
+[
+ {
+  "submission_id": "SUB-001",
+  "victim_ref": "V1",
+  "victim_display": "Anita Das (synthetic)",
+  "victim_account": "victim.anita@alphabank",
+  "amount_lost": 48000,
+  "first_payment_utr": "666566249611",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "bn",
+  "reported_time": "2026-12-02T09:10:00+05:30",
+  "scam_text": "আপনার ব্যাংক KYC আজ রাতেই মেয়াদ শেষ হবে। অ্যাকাউন্ট বন্ধ হওয়া এড়াতে এখনই এই নম্বরে কল করুন এবং আপনার OTP বলুন। দেরি করলে অ্যাকাউন্ট ব্লক হবে।",
+  "scammer_phones": [
+   "+91-90000-11122"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-002",
+  "victim_ref": "V2",
+  "victim_display": "Bikash Roy (synthetic)",
+  "victim_account": "victim.bikash@betabank",
+  "amount_lost": 27500,
+  "first_payment_utr": "463190964958",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "hi",
+  "reported_time": "2026-12-03T10:40:00+05:30",
+  "scam_text": "आपका बैंक KYC आज रात समाप्त हो जाएगा। खाता बंद होने से बचाने के लिए तुरंत इस नंबर पर कॉल करें और OTP बताएं। देर करने पर खाता ब्लॉक हो जाएगा।",
+  "scammer_phones": [
+   "+91-90000-11122"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-003",
+  "victim_ref": "V3",
+  "victim_display": "Chitra Sen (synthetic)",
+  "victim_account": "victim.chitra@gammabank",
+  "amount_lost": 62000,
+  "first_payment_utr": "573075526114",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-12-03T14:50:00+05:30",
+  "scam_text": "Dear customer, your bank KYC will expire tonight. Call this number immediately and share the OTP to avoid your account being blocked.",
+  "scammer_phones": [
+   "+91-90000-11122"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-004",
+  "victim_ref": "V4",
+  "victim_display": "Dipak Pal (synthetic)",
+  "victim_account": "victim.dipak@betabank",
+  "amount_lost": 9800,
+  "first_payment_utr": "436472079157",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-12-03T11:20:00+05:30",
+  "scam_text": "Your electricity connection will be cut tonight because of an unpaid bill. Install the Bijli Update app from this link to pay now and avoid disconnection.",
+  "scammer_phones": [
+   "+91-90000-22201"
+  ],
+  "urls": [
+   "https://bijli-update.example/pay"
+  ],
+  "apk": "com.billpay.update"
+ },
+ {
+  "submission_id": "SUB-005",
+  "victim_ref": "V5",
+  "victim_display": "Esha Ghosh (synthetic)",
+  "victim_account": "victim.esha@alphabank",
+  "amount_lost": 14200,
+  "first_payment_utr": "488141869124",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-12-03T13:05:00+05:30",
+  "scam_text": "Electricity department notice: power will be disconnected today for pending bill. Download the Bijli Update app using the link and pay the amount immediately.",
+  "scammer_phones": [
+   "+91-90000-22202"
+  ],
+  "urls": [
+   "https://bijli-update.example/pay"
+  ],
+  "apk": "com.billpay.update"
+ },
+ {
+  "submission_id": "SUB-006",
+  "victim_ref": "V6",
+  "victim_display": "Farida Khan (synthetic)",
+  "victim_account": "victim.farida@betabank",
+  "amount_lost": 21000,
+  "first_payment_utr": "565993566159",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-12-03T15:20:00+05:30",
+  "scam_text": "Your account KYC is expiring today. To stop your account from getting blocked, please call us right now and tell the OTP we send you.",
+  "scammer_phones": [
+   "+91-90000-33301"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-007",
+  "victim_ref": "V7",
+  "victim_display": "Gopal Mitra (synthetic)",
+  "victim_account": "victim.gopal@alphabank",
+  "amount_lost": 2500,
+  "first_payment_utr": "662066029268",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-12-03T12:00:00+05:30",
+  "scam_text": "A caller said I must pay a Rs 2500 courier clearance fee. I sent it to the UPI ID he gave me, but I may have typed it wrongly.",
+  "scammer_phones": [
+   "+91-90000-44401"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-008",
+  "victim_ref": "V8",
+  "victim_display": "Hari Sahu (synthetic)",
+  "victim_account": "victim.hari@gammabank",
+  "amount_lost": 7400,
+  "first_payment_utr": null,
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-12-03T14:10:00+05:30",
+  "scam_text": "Your electricity bill is overdue and the supply will be stopped today. Use the Bijli Update app link to clear the amount quickly.",
+  "scammer_phones": [
+   "+91-90000-22203"
+  ],
+  "urls": [
+   "https://bijli-update.example/pay"
+  ],
+  "apk": "com.billpay.update"
+ },
+ {
+  "submission_id": "SUB-009",
+  "victim_ref": "V9",
+  "victim_display": "Indrani Bose (synthetic)",
+  "victim_account": "victim.indrani@gammabnk",
+  "amount_lost": 5000,
+  "first_payment_utr": null,
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": true,
+  "status": "pending",
+  "language": "bn",
+  "reported_time": "2026-12-03T15:00:00+05:30",
+  "scam_text": "কেউ ফোন করে বলল লটারি জিতেছি, ট্যাক্স বাবদ ৫০০০ টাকা পাঠাতে হবে। আমি পাঠিয়েছি কিন্তু আর যোগাযোগ করা যাচ্ছে না।",
+  "scammer_phones": [],
+  "urls": [],
+  "apk": null
+ }
+]

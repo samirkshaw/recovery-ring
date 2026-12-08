@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/store.json
+*.log
+.DS_Store
+
+dash.png
+status.png

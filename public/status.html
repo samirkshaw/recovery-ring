@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Case status</title>
+<style>
+  :root { --bg:#f7f6f3; --card:#fff; --ink:#1d1d1b; --mute:#6b6a65; --line:#e3e1db; --accent:#2a6fdb; --good:#1f8a4c; --warn:#b7791f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ecebe6; --mute:#9b9a94; --line:#33322f; --accent:#6aa3ff; --good:#4cc28a; --warn:#e0a84a; } }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:16px; display:grid; gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  h1 { font-size:20px; margin:0; } h2 { font-size:15px; margin:0 0 8px; color:var(--mute); }
+  .stage { font-size:18px; font-weight:600; } .mute { color:var(--mute); font-size:14px; }
+  label.row { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-top:1px solid var(--line); } label.row:first-of-type { border-top:0; }
+  input[type=checkbox] { width:22px; height:22px; margin-top:2px; }
+  select { font-size:16px; padding:4px; }
+  .need { color:var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+    <h1 id="t-title"></h1>
+    <select id="lang" aria-label="Language"><option value="en">English</option><option value="bn">বাংলা</option><option value="hi">हिन्दी</option></select>
+  </div>
+  <div class="card"><h2 id="t-stage-h"></h2><div class="stage" id="stage"></div><div id="needs"></div></div>
+  <div class="card"><h2 id="t-consent-h"></h2><div id="consent"></div><div class="mute" id="t-consent-note"></div></div>
+  <div class="card"><h2 id="t-progress-h"></h2><div id="progress" class="mute"></div></div>
+  <div class="mute" id="msg"></div>
+</main>
+<script>
+const TX = {
+  en: { title:'Your case status', stageH:'Where your case is', consentH:'Your choices', consentNote:'You can change these at any time. Turning one off stops that use straight away.', progressH:'What has happened', trace:'Trace my payment', share:'Share my case with my bank and the officer', link:'Link my case to similar cases', linked:'Your case has been linked to similar cases.', freeze:'Freeze request sent to the bank', claim:'Recovery status', none:'Nothing yet.', waiting:'Waiting for the officer to open your report.', saved:'Saved', stage:{ received:'Received', extracted:'Details read', waiting_for_victim:'We need something from you', traced:'Money trail traced', linked:'Linked with similar cases', freeze_sent:'Freeze request sent to the bank', complaint_filed:'Complaint filed', paused_consent_withdrawn:'Paused: you withdrew consent' } },
+  bn: { title:'আপনার অভিযোগের অবস্থা', stageH:'আপনার অভিযোগ এখন কোথায়', consentH:'আপনার পছন্দ', consentNote:'আপনি যে কোনো সময় এগুলো বদলাতে পারেন। বন্ধ করলে সঙ্গে সঙ্গে সেই ব্যবহার থেমে যাবে।', progressH:'কী কী হয়েছে', trace:'আমার পেমেন্ট ট্র্যাক করা হোক', share:'আমার অভিযোগ ব্যাংক ও অফিসারের সঙ্গে শেয়ার করা হোক', link:'আমার অভিযোগ একই ধরনের অভিযোগের সঙ্গে যুক্ত করা হোক', linked:'আপনার অভিযোগ একই ধরনের অভিযোগের সঙ্গে যুক্ত করা হয়েছে।', freeze:'ব্যাংকে ফ্রিজ অনুরোধ পাঠানো হয়েছে', claim:'টাকা ফেরতের অবস্থা', none:'এখনো কিছু হয়নি।', waiting:'অফিসার আপনার রিপোর্ট খোলার অপেক্ষায়।', saved:'সংরক্ষিত', stage:{ received:'গৃহীত হয়েছে', extracted:'তথ্য পড়া হয়েছে', waiting_for_victim:'আপনার কাছ থেকে কিছু তথ্য দরকার', traced:'টাকার গতিপথ খুঁজে পাওয়া গেছে', linked:'একই ধরনের অভিযোগের সঙ্গে যুক্ত', freeze_sent:'ব্যাংকে ফ্রিজ অনুরোধ পাঠানো হয়েছে', complaint_filed:'অভিযোগ দাখিল হয়েছে', paused_consent_withdrawn:'বন্ধ: আপনি সম্মতি প্রত্যাহার করেছেন' } },
+  hi: { title:'आपकी शिकायत की स्थिति', stageH:'आपकी शिकायत अभी कहाँ है', consentH:'आपकी पसंद', consentNote:'आप इन्हें कभी भी बदल सकते हैं। बंद करते ही वह उपयोग तुरंत रुक जाएगा।', progressH:'अब तक क्या हुआ', trace:'मेरे भुगतान का पता लगाया जाए', share:'मेरी शिकायत बैंक और अधिकारी के साथ साझा की जाए', link:'मेरी शिकायत को मिलते-जुलते मामलों से जोड़ा जाए', linked:'आपकी शिकायत मिलते-जुलते मामलों से जोड़ी गई है।', freeze:'बैंक को फ्रीज़ अनुरोध भेजा गया', claim:'पैसे वापसी की स्थिति', none:'अभी कुछ नहीं हुआ।', waiting:'अधिकारी द्वारा आपकी रिपोर्ट खोले जाने की प्रतीक्षा है।', saved:'सहेजा गया', stage:{ received:'प्राप्त हुई', extracted:'जानकारी पढ़ी गई', waiting_for_victim:'हमें आपसे कुछ जानकारी चाहिए', traced:'पैसे का रास्ता पता चला', linked:'मिलते-जुलते मामलों से जुड़ा', freeze_sent:'बैंक को फ्रीज़ अनुरोध भेजा गया', complaint_filed:'शिकायत दर्ज की गई', paused_consent_withdrawn:'रोका गया: आपने सहमति वापस ली' } },
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const q = new URLSearchParams(location.search);
+let lang = localStorage.getItem('rr_lang') || 'en';
+let caseId = q.get('case');
+let view = null;
+$('lang').value = lang;
+$('lang').onchange = (e) => { lang = e.target.value; try { localStorage.setItem('rr_lang', lang); } catch {} render(); };
+
+async function load() {
+  if (!caseId && q.get('sub')) {
+    const r = await (await fetch('/api/submission/' + encodeURIComponent(q.get('sub')) + '/case')).json();
+    caseId = r.case_id;
+  }
+  if (!caseId) { view = null; return render(); }
+  const r = await fetch('/api/case/' + encodeURIComponent(caseId));
+  view = r.ok ? await r.json() : null;
+  render();
+}
+
+async function setConsent(scope, value) {
+  const r = await fetch('/api/consent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ case_id: caseId, scope, value }) });
+  $('msg').textContent = r.ok ? TX[lang].saved : 'Error';
+  load();
+}
+
+function render() {
+  const t = TX[lang];
+  document.documentElement.lang = lang;
+  $('t-title').textContent = t.title; $('t-stage-h').textContent = t.stageH; $('t-consent-h').textContent = t.consentH; $('t-consent-note').textContent = t.consentNote; $('t-progress-h').textContent = t.progressH;
+  if (!view) { $('stage').textContent = t.waiting; $('needs').innerHTML = ''; $('consent').innerHTML = ''; $('progress').textContent = ''; return; }
+  $('stage').textContent = t.stage[view.stage] || view.stage;
+  $('needs').innerHTML = view.needs.length ? `<div class="need">${view.needs.map(esc).join('<br>')}</div><div class="mute">${esc(view.needs_message || '')}</div>` : '';
+  $('consent').innerHTML = ['trace', 'share', 'link'].map((k) => `<label class="row"><input type="checkbox" data-k="${k}" ${view.consent[k] ? 'checked' : ''}><span>${t[k]}</span></label>`).join('');
+  document.querySelectorAll('#consent input').forEach((el) => (el.onchange = () => setConsent(el.dataset.k, el.checked)));
+  const items = [];
+  if (view.linked_to_other_cases) items.push(t.linked);
+  for (const f of view.freeze_requests) items.push(`${t.freeze} (${esc(f.ref)})`);
+  if (view.claim) items.push(`${t.claim}: ${esc(view.claim.status)}`);
+  $('progress').innerHTML = items.length ? items.map((x) => `<div>• ${x}</div>`).join('') : t.none;
+}
+load(); setInterval(load, 4000);
+</script>
+</body>
+</html>

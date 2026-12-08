@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report a UPI fraud</title>
+<style>
+  :root { --bg:#f7f6f3; --card:#fff; --ink:#1d1d1b; --mute:#6b6a65; --line:#e3e1db; --accent:#2a6fdb; --good:#1f8a4c; --warn:#b7791f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ecebe6; --mute:#9b9a94; --line:#33322f; --accent:#6aa3ff; --good:#4cc28a; --warn:#e0a84a; } }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:16px; display:grid; gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; display:grid; gap:10px; }
+  h1 { font-size:20px; margin:0; } label { display:grid; gap:4px; font-size:14px; color:var(--mute); }
+  input[type=text], input[type=number], textarea { font:inherit; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); }
+  label.check { display:flex; gap:10px; color:var(--ink); align-items:flex-start; } input[type=checkbox] { width:22px; height:22px; margin-top:2px; }
+  button { font:inherit; padding:12px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
+  .mute { color:var(--mute); font-size:14px; } #status { font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Report a UPI fraud</h1>
+  <p class="mute">Synthetic demo. Do not enter real details. If you have no network, your report is saved on this phone and sent automatically when the network returns.</p>
+  <form class="card" id="f">
+    <label>Your name <input type="text" name="victim_display" required></label>
+    <label>Your UPI ID <input type="text" name="victim_account" placeholder="name@bank"></label>
+    <label>Amount lost (₹) <input type="number" name="amount_lost" min="1"></label>
+    <label>Transaction ID, if you have it <input type="text" name="first_payment_utr" inputmode="numeric"></label>
+    <label>What happened (any language) <textarea name="scam_text" rows="4" required></textarea></label>
+    <label>Scammer phone number, if known <input type="text" name="phone"></label>
+    <label>Link or app name, if any <input type="text" name="link"></label>
+    <label>Language <select name="language"><option value="en">English</option><option value="bn">বাংলা</option><option value="hi">हिन्दी</option></select></label>
+    <label class="check"><input type="checkbox" name="assisted"> A helper is filling this in for the victim</label>
+    <div class="mute">Your choices (you can change them later on your status page):</div>
+    <label class="check"><input type="checkbox" name="c_trace" checked> Trace my payment (needed to open a case)</label>
+    <label class="check"><input type="checkbox" name="c_share" checked> Share my case with my bank and the officer</label>
+    <label class="check"><input type="checkbox" name="c_link" checked> Link my case to similar cases</label>
+    <button type="submit">Send report</button>
+  </form>
+  <div id="status"></div>
+  <div class="mute" id="queue"></div>
+  <div id="links" class="mute"></div>
+</main>
+<script>
+const KEY = 'rr_queue';
+const $ = (id) => document.getElementById(id);
+const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };
+const write = (q) => { try { localStorage.setItem(KEY, JSON.stringify(q)); } catch {} };
+const showQueue = () => { const n = read().length; $('queue').textContent = n ? `${n} report(s) saved on this phone, waiting for the network.` : ''; };
+
+function body(fd) {
+  const g = (k) => (fd.get(k) || '').toString().trim();
+  return {
+    victim_display: g('victim_display'), victim_account: g('victim_account') || null, amount_lost: g('amount_lost') || null,
+    first_payment_utr: g('first_payment_utr') || null, scam_text: g('scam_text'), language: g('language') || 'en',
+    scammer_phones: g('phone') ? [g('phone')] : [], urls: g('link').startsWith('http') ? [g('link')] : [], apk: g('link') && !g('link').startsWith('http') ? g('link') : null,
+    assisted: fd.get('assisted') === 'on', consent: { trace: fd.get('c_trace') === 'on', share: fd.get('c_share') === 'on', link: fd.get('c_link') === 'on' },
+  };
+}
+
+async function send(b) {
+  const r = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  if (!r.ok) throw new Error('server');
+  return r.json();
+}
+
+async function flush() {
+  const q = read();
+  if (!q.length) return;
+  const rest = [];
+  for (const item of q) {
+    try { const j = await send(item); $('links').innerHTML = `Sent. Your report number is <b>${j.submission_id}</b>. <a href="/status.html?sub=${j.submission_id}">Open your status page</a>`; $('status').textContent = 'Sent.'; }
+    catch { rest.push(item); }
+  }
+  write(rest); showQueue();
+}
+
+$('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const b = body(new FormData(e.target));
+  $('status').textContent = 'Sending...';
+  try {
+    const j = await send(b);
+    $('status').textContent = 'Sent.';
+    $('links').innerHTML = `Your report number is <b>${j.submission_id}</b>. <a href="/status.html?sub=${j.submission_id}">Open your status page</a>`;
+    e.target.reset();
+  } catch {
+    write([...read(), b]);
+    $('status').textContent = 'No network. Saved on this phone. It will be sent automatically.';
+    e.target.reset();
+  }
+  showQueue();
+};
+window.addEventListener('online', flush);
+setInterval(flush, 15000);
+showQueue(); flush();
+</script>
+</body>
+</html>

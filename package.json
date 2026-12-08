@@ -1,0 +1,17 @@
+{
+  "name": "recovery-ring",
+  "version": "1.0.0",
+  "description": "Synthetic UPI fraud-ring tracing and recovery tool servers for a TrueForge agent",
+  "type": "module",
+  "scripts": {
+    "generate": "node src/data/generate.mjs",
+    "seed": "node src/data/seed.mjs",
+    "start": "node src/server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.1.0",
+    "zod": "^3.25.0"
+  }
+}
