@@ -48,3 +48,11 @@ Third window: `npx @truefoundry/trueforge@latest`, then open http://localhost:87
 - The ledger is synthetic. Real banks do not expose data like this, and freeze and refund rules are set by banks, RBI and courts. Nothing here talks to a real bank.
 - FIFO is an assumption inside accounts with unknown opening balances. The score is an estimate.
 - The shared case store is one JSON file for the demo.
+
+## Deployment persistence
+
+Local development and the test suite continue to use the JSON file store. A deployed instance uses Supabase PostgreSQL when `DATABASE_URL` is set. The database must contain the `public.recovery_ring_state` table (see the deployment SQL supplied during setup). The application reads the singleton JSONB state row at startup and serializes writes before completing HTTP and MCP requests.
+
+For the initial free competition deployment, run one application instance. The current JSONB snapshot adapter preserves the existing case-store shape and is not a multi-instance concurrency solution. Do not run `npm run seed` against a populated production database: it intentionally resets the case store.
+
+Render should set `NODE_ENV=production` and provide `DATABASE_URL` using the Supabase Session Pooler URI. The server binds to `0.0.0.0`, uses Render's `PORT`, and exposes `/healthz` for health checks. Never commit the connection URI or database password.

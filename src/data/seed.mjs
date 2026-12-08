@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, save, reset } from '../lib/store.mjs';
+import { db, save, reset, initializeStore, flushStore, closeStore } from '../lib/store.mjs';
 import { generate } from './generate.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -34,5 +34,15 @@ export function seedStore(subsFile = path.join(dataDir, 'submissions.json')) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  console.log(`Seeded ${seedStore()} pending victim submissions.`);
+  const run = async () => {
+    await initializeStore();
+    const count = seedStore();
+    await flushStore();
+    console.log(`Seeded ${count} pending victim submissions.`);
+    await closeStore();
+  };
+  run().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

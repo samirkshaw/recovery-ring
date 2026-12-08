@@ -1,4 +1,5 @@
 import { CaseError } from '../lib/cases.mjs';
+import { flushStore } from '../lib/store.mjs';
 
 export const ok = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 1) }] });
 export const fail = (code, message) => ({ isError: true, content: [{ type: 'text', text: JSON.stringify({ error: code, message }) }] });
@@ -6,7 +7,9 @@ export const fail = (code, message) => ({ isError: true, content: [{ type: 'text
 // Wraps a tool handler so business-rule errors come back as clear tool errors, not crashes.
 export const safe = (fn) => async (args) => {
   try {
-    return ok(await fn(args));
+    const result = await fn(args);
+    await flushStore();
+    return ok(result);
   } catch (e) {
     if (e instanceof CaseError) return fail(e.code, e.message);
     console.error(e);

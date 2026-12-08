@@ -10,7 +10,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { buildLedgerServer } from './servers/ledgerServer.mjs';
 import { buildCaseServer } from './servers/caseServer.mjs';
 import * as C from './lib/cases.mjs';
-import { db } from './lib/store.mjs';
+import { db, initializeStore, flushStore, closeStore, shouldSeedStore } from './lib/store.mjs';
 import { seedStore, ensureData } from './data/seed.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -18,7 +18,7 @@ const PORT = Number(process.env.PORT || 3333);
 
 export function createApp() {
   ensureData();
-  if (!Object.keys(db().submissions).length) seedStore();
+  if (!Object.keys(db().submissions).length && shouldSeedStore()) seedStore();
 
   const app = express();
   app.use(express.json({ limit: '200kb' }));
@@ -37,9 +37,11 @@ export function createApp() {
   app.post('/cases/mcp', mcp(buildCaseServer));
   app.get(['/ledger/mcp', '/cases/mcp'], (req, res) => res.status(405).send('Use POST'));
 
-  const guard = (fn) => (req, res) => {
+  const guard = (fn) => async (req, res) => {
     try {
-      res.json(fn(req));
+      const result = await fn(req);
+      await flushStore();
+      res.json(result);
     } catch (e) {
       if (e instanceof C.CaseError) return res.status(400).json({ error: e.code, message: e.message });
       console.error(e);
@@ -47,6 +49,7 @@ export function createApp() {
     }
   };
 
+  app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.get('/api/state', guard(() => C.dashboardState()));
   app.get('/api/case/:id', guard((req) => C.victimView(req.params.id)));
   app.post('/api/consent', guard((req) => C.setConsent(req.body.case_id, req.body.scope, req.body.value, 'victim')));
@@ -64,12 +67,32 @@ export function createApp() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  createApp().listen(PORT, '127.0.0.1', () => {
-    console.log(`Recovery Ring tool server running on http://localhost:${PORT}`);
-    console.log(`  Ledger MCP:  http://localhost:${PORT}/ledger/mcp`);
-    console.log(`  Case MCP:    http://localhost:${PORT}/cases/mcp`);
-    console.log(`  Dashboard:   http://localhost:${PORT}/dashboard.html`);
-    console.log(`  Victim form: http://localhost:${PORT}/submit.html`);
-    console.log('All data is synthetic.');
+  const start = async () => {
+    if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+      throw new Error('DATABASE_URL is required in production; refusing to start with ephemeral JSON storage.');
+    }
+    await initializeStore();
+    const app = createApp();
+    await flushStore();
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Recovery Ring tool server running on port ${PORT}`);
+      console.log(`  Ledger MCP:  /ledger/mcp`);
+      console.log(`  Case MCP:    /cases/mcp`);
+      console.log(`  Dashboard:   /dashboard.html`);
+      console.log(`  Victim form: /submit.html`);
+      console.log('All data is synthetic.');
+    });
+    const shutdown = async () => {
+      server.close(async () => {
+        try { await closeStore(); } catch (error) { console.error('Store shutdown error:', error.message); }
+        process.exit(0);
+      });
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+  };
+  start().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
   });
 }
