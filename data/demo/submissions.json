@@ -1,0 +1,204 @@
+[
+ {
+  "submission_id": "SUB-001",
+  "victim_display": "Nandini Roy (demo)",
+  "victim_account": "victim.nandini@eastbank",
+  "amount_lost": 36000,
+  "first_payment_utr": "749813257087",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "bn",
+  "reported_time": "2026-10-11T09:10:00+05:30",
+  "scam_text": "আপনার ফাস্ট্যাগ প্রোফাইল আজ রাতেই বন্ধ হবে। জরিমানা এড়াতে এখনই এই নম্বরে কল করুন এবং ওটিপি বলুন, নইলে অ্যাকাউন্ট ব্লক হবে।",
+  "scammer_phones": [
+   "+91-90001-10101"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-002",
+  "victim_display": "Rakesh Verma (demo)",
+  "victim_account": "victim.rakesh@westbank",
+  "amount_lost": 22500,
+  "first_payment_utr": "960932524944",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "hi",
+  "reported_time": "2026-10-12T10:30:00+05:30",
+  "scam_text": "आपका फास्टैग प्रोफाइल आज रात बंद हो जाएगा। जुर्माना से बचने के लिए तुरंत इस नंबर पर कॉल करें और ओटीपी बताएं, वरना खाता ब्लॉक होगा।",
+  "scammer_phones": [
+   "+91-90001-10101"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-003",
+  "victim_display": "Meera Nair (demo)",
+  "victim_account": "victim.meera@northbank",
+  "amount_lost": 54000,
+  "first_payment_utr": "917453289777",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-10-12T14:40:00+05:30",
+  "scam_text": "Dear driver, your FASTag toll profile will expire tonight. Call this helpline immediately and share the OTP to avoid your tag being blocked.",
+  "scammer_phones": [
+   "+91-90001-10101"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-004",
+  "victim_display": "Arjun Mehta (demo)",
+  "victim_account": "victim.arjun@westbank",
+  "amount_lost": 8600,
+  "first_payment_utr": "720370687707",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-10-12T11:15:00+05:30",
+  "scam_text": "Your courier parcel is held at customs for an unpaid handling charge. Install the Parcel Clear app from this link and pay now to release delivery.",
+  "scammer_phones": [
+   "+91-90001-20201"
+  ],
+  "urls": [
+   "https://parcel-fee-demo.example/pay"
+  ],
+  "apk": "com.parcel.clear.demo"
+ },
+ {
+  "submission_id": "SUB-005",
+  "victim_display": "Kavita Joshi (demo)",
+  "victim_account": "victim.kavita@eastbank",
+  "amount_lost": 12400,
+  "first_payment_utr": "726356753008",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-10-12T13:10:00+05:30",
+  "scam_text": "Delivery hub notice: parcel dispatch is paused today for customs charge. Download the Parcel Clear app using the link and pay immediately.",
+  "scammer_phones": [
+   "+91-90001-20202"
+  ],
+  "urls": [
+   "https://parcel-fee-demo.example/pay"
+  ],
+  "apk": "com.parcel.clear.demo"
+ },
+ {
+  "submission_id": "SUB-006",
+  "victim_display": "Zainab Ali (demo)",
+  "victim_account": "victim.zainab@westbank",
+  "amount_lost": 19500,
+  "first_payment_utr": "959961256128",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-10-12T15:15:00+05:30",
+  "scam_text": "Your toll tag profile is expiring today. To stop your tag from getting blocked, please call us right now and share the OTP we send you.",
+  "scammer_phones": [
+   "+91-90001-30301"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-007",
+  "victim_display": "Prakash Das (demo)",
+  "victim_account": "victim.prakash@eastbank",
+  "amount_lost": 1800,
+  "first_payment_utr": "748889741860",
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-10-12T12:00:00+05:30",
+  "scam_text": "A caller said I must pay a Rs 1800 registration verification fee. I sent it to the UPI ID he gave me, but I may have typed it wrongly.",
+  "scammer_phones": [
+   "+91-90001-40401"
+  ],
+  "urls": [],
+  "apk": null
+ },
+ {
+  "submission_id": "SUB-008",
+  "victim_display": "Suresh Iyer (demo)",
+  "victim_account": "victim.suresh@northbank",
+  "amount_lost": 6800,
+  "first_payment_utr": null,
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": false,
+  "status": "pending",
+  "language": "en",
+  "reported_time": "2026-10-12T14:05:00+05:30",
+  "scam_text": "Your courier parcel charge is overdue and return will start today. Use the Parcel Clear app link to clear the fee quickly.",
+  "scammer_phones": [
+   "+91-90001-20203"
+  ],
+  "urls": [
+   "https://parcel-fee-demo.example/pay"
+  ],
+  "apk": "com.parcel.clear.demo"
+ },
+ {
+  "submission_id": "SUB-009",
+  "victim_display": "Swapna Sen (demo)",
+  "victim_account": "victim.swapna@northbnk",
+  "amount_lost": 4200,
+  "first_payment_utr": null,
+  "consent": {
+   "trace": true,
+   "share": true,
+   "link": true
+  },
+  "assisted": true,
+  "status": "pending",
+  "language": "bn",
+  "reported_time": "2026-10-12T15:00:00+05:30",
+  "scam_text": "কেউ ফোন করে বলল পুরস্কার জিতেছি, প্রসেসিং ফি বাবদ ৪২০০ টাকা পাঠাতে হবে। আমি পাঠিয়েছি কিন্তু আর যোগাযোগ করা যাচ্ছে না।",
+  "scammer_phones": [],
+  "urls": [],
+  "apk": null
+ }
+]

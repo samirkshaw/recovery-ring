@@ -3,46 +3,387 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Officer dashboard</title>
+<title>Officer Dashboard — Recovery Ring</title>
+<link rel="stylesheet" href="/styles.css">
 <style>
-  :root { --bg:#f7f6f3; --card:#fff; --ink:#1d1d1b; --mute:#6b6a65; --line:#e3e1db; --accent:#2a6fdb; --good:#1f8a4c; --warn:#b7791f; --bad:#c0392b; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ecebe6; --mute:#9b9a94; --line:#33322f; --accent:#6aa3ff; --good:#4cc28a; --warn:#e0a84a; --bad:#ef7a6c; } }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, sans-serif; }
-  header { padding:16px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:8px 16px; align-items:baseline; }
-  h1 { font-size:18px; margin:0; } .mute { color:var(--mute); }
-  main { padding:16px; display:grid; gap:16px; max-width:1100px; margin:0 auto; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; overflow-x:auto; }
-  h2 { font-size:15px; margin:0 0 8px; }
-  table { border-collapse:collapse; width:100%; min-width:520px; } th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; } th { color:var(--mute); font-weight:600; font-size:12px; }
-  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; border:1px solid var(--line); }
-  .pill.good { color:var(--good); border-color:var(--good); } .pill.warn { color:var(--warn); border-color:var(--warn); } .pill.bad { color:var(--bad); border-color:var(--bad); }
-  svg text { fill:var(--ink); font:11px system-ui, sans-serif; }
-  .empty { color:var(--mute); }
-  code { font-size:12px; }
+  .cmd-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .cmd-head h1 {
+    font-size: clamp(24px, 3.2vw, 31px);
+    font-weight: 750;
+    margin-top: 8px;
+  }
+  .cmd-sub {
+    margin: 4px 0 0;
+    color: var(--mute);
+    font-size: 13.5px;
+  }
+  .telemetry-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 13px;
+    border-radius: var(--radius-md);
+    background: var(--card);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--mute);
+  }
+  #updated {
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+
+  /* KPI Grid */
+  .kpi-grid {
+    margin-bottom: 16px;
+  }
+  .kpi-card {
+    position: relative;
+    padding: 18px 20px;
+    background: linear-gradient(180deg, #131313 0%, #0d0d0d 100%);
+    overflow: hidden;
+  }
+  .kpi-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: var(--kpi-color, var(--cyan));
+    opacity: 0.85;
+  }
+  .kpi-label {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mute);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .kpi-val {
+    margin: 10px 0 4px;
+    font-size: clamp(24px, 2.6vw, 30px);
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-meta {
+    font-size: 12.5px;
+    color: var(--mute);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Stage Overview Strip */
+  .stage-bar-card {
+    padding: 16px 20px;
+    margin-bottom: 18px;
+    display: grid;
+    gap: 12px;
+  }
+  .stage-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .stage-track {
+    height: 10px;
+    border-radius: 999px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    overflow: hidden;
+    display: flex;
+  }
+  .stage-seg {
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+  .stage-legend {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--mute);
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dash-stack {
+    display: grid;
+    gap: 18px;
+  }
+
+  /* Ring Cards & Trail SVG */
+  .ring-card {
+    padding: 18px;
+    border-radius: var(--radius-md);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    display: grid;
+    gap: 12px;
+  }
+  .ring-card + .ring-card {
+    margin-top: 14px;
+  }
+  .ring-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .ring-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 15.5px;
+    font-weight: 700;
+  }
+  .ring-basis {
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .graph-frame {
+    overflow-x: auto;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--line);
+    background:
+      radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0) 0 0 / 18px 18px,
+      #070707;
+    padding: 10px;
+  }
+  svg text {
+    fill: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .graph-legend {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--mute);
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    display: inline-block;
+    border: 1.5px solid currentColor;
+  }
+
+  .case-link {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--cyan);
+  }
+  .case-link:hover {
+    color: var(--lime);
+    text-decoration: underline;
+  }
+  .consent-group {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .audit-scroll .table-wrap {
+    max-height: 410px;
+    overflow-y: auto;
+  }
+  .audit-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
 </style>
 </head>
-<body>
-<header>
-  <h1>Officer dashboard</h1>
-  <span class="mute">Read-only view. Approvals happen in the agent chat before any request is sent. All data is synthetic.</span>
-  <span class="mute" id="updated"></span>
+<body class="bg-grid">
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="8.5" stroke="#B7FF00" stroke-width="2" stroke-dasharray="36 12"/>
+          <circle cx="12" cy="12" r="3.5" stroke="#00E5FF" stroke-width="2"/>
+          <circle cx="18.5" cy="7.5" r="2" fill="#B7FF00"/>
+        </svg>
+      </span>
+      <span>Recovery Ring</span>
+      <span class="brand-tag">Officer Console</span>
+    </a>
+    <nav class="nav" aria-label="Primary navigation">
+      <a class="nav-link" href="/">Overview</a>
+      <a class="nav-link" href="/submit.html">Submit Report</a>
+      <a class="nav-link" href="/status.html?case=CASE-001">Case Status</a>
+      <a class="nav-link" href="/dashboard.html" aria-current="page">Officer Dashboard</a>
+    </nav>
+  </div>
 </header>
-<main>
-  <section><h2>Cases</h2><div id="cases"></div></section>
-  <section><h2>Suspected rings</h2><div id="rings"></div></section>
-  <section><h2>Freeze requests sent</h2><div id="freezes"></div></section>
-  <section><h2>Pooled recovery claims</h2><div id="claims"></div></section>
-  <section><h2>Complaint packets and notifications</h2><div id="other"></div></section>
-  <section><h2>Audit log (latest 60)</h2><div id="audit"></div></section>
+
+<main class="page-main">
+  <div class="container">
+    <div class="cmd-head">
+      <div>
+        <span class="eyebrow"><span class="dot dot-lime" id="live-dot"></span> Financial Investigation Command Center</span>
+        <h1>Officer dashboard</h1>
+        <p class="cmd-sub">Read-only view. Approvals happen in the agent chat before any request is sent. All data is synthetic.</p>
+      </div>
+      <div class="telemetry-pill" aria-live="polite">
+        <span class="dot dot-cyan"></span>
+        <span id="updated">Connecting to /api/state…</span>
+      </div>
+    </div>
+
+    <section class="grid-4 kpi-grid" aria-label="Live investigation metrics">
+      <article class="card kpi-card" style="--kpi-color: var(--cyan)">
+        <div class="kpi-label"><span>Open Cases</span><span class="pill pill-cyan">Intake</span></div>
+        <div class="kpi-val" id="kpi-cases">-</div>
+        <div class="kpi-meta" id="kpi-pending">-</div>
+      </article>
+      <article class="card kpi-card" style="--kpi-color: var(--amber)">
+        <div class="kpi-label"><span>Reported Loss</span><span class="pill pill-amber">INR</span></div>
+        <div class="kpi-val" id="kpi-loss">-</div>
+        <div class="kpi-meta" id="kpi-verified">-</div>
+      </article>
+      <article class="card kpi-card" style="--kpi-color: var(--lime)">
+        <div class="kpi-label"><span>Expected Recoverable</span><span class="pill pill-lime">Consented</span></div>
+        <div class="kpi-val" id="kpi-recoverable">-</div>
+        <div class="kpi-meta" id="kpi-freezes">-</div>
+      </article>
+      <article class="card kpi-card" style="--kpi-color: var(--violet)">
+        <div class="kpi-label"><span>Suspected Rings</span><span class="pill pill-violet">Correlated</span></div>
+        <div class="kpi-val" id="kpi-rings">-</div>
+        <div class="kpi-meta" id="kpi-mules">-</div>
+      </article>
+    </section>
+
+    <section class="card stage-bar-card" aria-label="Stage and consent summary">
+      <div class="stage-bar-top">
+        <strong style="font-size:13.5px">Case Stage Distribution &amp; Active Consent Coverage</strong>
+        <span class="mute" id="consent-summary">Loading consent summary…</span>
+      </div>
+      <div class="stage-track" id="stage-track" role="img" aria-label="Case stages distribution"></div>
+      <div class="stage-legend" id="stage-legend"></div>
+    </section>
+
+    <div class="dash-stack">
+      <section class="card" aria-labelledby="h-cases">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title" id="h-cases">Cases <span class="pill" id="cnt-cases">0</span></h2>
+            <p class="card-subtitle">Active victim investigations, consent flags, highest-ranked mule target, and verification status.</p>
+          </div>
+          <span class="pill pill-cyan">Click Case ID for victim view</span>
+        </div>
+        <div id="cases"></div>
+      </section>
+
+      <section class="card" aria-labelledby="h-rings">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title" id="h-rings">Suspected rings <span class="pill pill-violet" id="cnt-rings">0</span></h2>
+            <p class="card-subtitle">Consented FIFO transfer trails grouped by shared identifiers, app packages, or script similarity.</p>
+          </div>
+        </div>
+        <div id="rings"></div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card" aria-labelledby="h-freezes">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="h-freezes">Freeze requests sent <span class="pill pill-lime" id="cnt-freezes">0</span></h2>
+              <p class="card-subtitle">Human-approved bank hold requests with counter-evidence checks.</p>
+            </div>
+          </div>
+          <div id="freezes"></div>
+        </section>
+
+        <section class="card" aria-labelledby="h-claims">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="h-claims">Pooled recovery claims <span class="pill pill-cyan" id="cnt-claims">0</span></h2>
+              <p class="card-subtitle">Pro-rata restitution allocations linked to frozen mule balances.</p>
+            </div>
+          </div>
+          <div id="claims"></div>
+        </section>
+      </div>
+
+      <div class="grid-2">
+        <section class="card" aria-labelledby="h-other">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="h-other">Complaint packets &amp; notifications <span class="pill" id="cnt-other">0</span></h2>
+              <p class="card-subtitle">Filed packets, victim ring notices, and confirmed mule designations.</p>
+            </div>
+          </div>
+          <div id="other"></div>
+        </section>
+
+        <section class="card audit-scroll" aria-labelledby="h-audit">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="h-audit">Audit log (latest 60) <span class="pill" id="cnt-audit">0</span></h2>
+              <p class="card-subtitle">Chronological trail of agent, victim, and intake state transitions.</p>
+            </div>
+          </div>
+          <div id="audit"></div>
+        </section>
+      </div>
+    </div>
+  </div>
 </main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <span>Recovery Ring · Synthetic financial investigation dataset for CodeRelay 5.0</span>
+    <div class="footer-links">
+      <a href="/">Overview</a>
+      <a href="/submit.html">Submit Report</a>
+      <a href="/status.html?case=CASE-001">Case Status</a>
+      <span>MCP: <code>/ledger/mcp</code> · <code>/cases/mcp</code></span>
+    </div>
+  </div>
+</footer>
+
 <script>
 const $ = (id) => document.getElementById(id);
+const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+const setHtml = (id, v) => { const el = $(id); if (el) el.innerHTML = v; };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const inr = (n) => (n == null ? '-' : '₹' + Number(n).toLocaleString('en-IN'));
 const short = (a) => String(a).replace(/@.*/, '');
-const table = (head, rows) => rows.length ? `<table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">Nothing yet.</div>';
-const consentPills = (c) => ['trace', 'share', 'link'].map((k) => `<span class="pill ${c[k] ? 'good' : 'bad'}">${k}${c[k] ? '' : ' off'}</span>`).join(' ');
+const table = (head, rows, emptyMsg = 'Nothing yet.') => rows.length
+  ? `<div class="table-wrap"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+  : `<div class="empty">${esc(emptyMsg)}</div>`;
+const consentPills = (c) => `<div class="consent-group">${['trace', 'share', 'link'].map((k) => `<span class="pill ${c[k] ? 'good' : 'bad'}">${k}${c[k] ? '' : ' off'}</span>`).join('')}</div>`;
+const stagePill = (stage) => {
+  const cls = (stage === 'freeze_sent' || stage === 'complaint_filed') ? 'pill-lime'
+    : (stage === 'extracted' || stage === 'traced' || stage === 'linked') ? 'pill-violet'
+    : (stage === 'paused_consent_withdrawn') ? 'pill-pink'
+    : 'pill-amber';
+  return `<span class="pill ${cls}">${esc(stage)}</span>`;
+};
 
 function graph(ring) {
   if (!ring.edges?.length) return '<div class="empty">No active traced edges.</div>';
@@ -56,26 +397,68 @@ function graph(ring) {
   const cols = {};
   for (const n of nodes) (cols[level.get(n)] ||= []).push(n);
   const maxLevel = Math.max(...level.values());
-  const colW = 170, rowH = 44, W = (maxLevel + 1) * colW + 40;
-  const H = Math.max(...Object.values(cols).map((c) => c.length)) * rowH + 30;
+  const colW = 185, rowH = 50, W = (maxLevel + 1) * colW + 40;
+  const H = Math.max(...Object.values(cols).map((c) => c.length)) * rowH + 34;
   const pos = new Map();
   for (const [l, list] of Object.entries(cols)) list.sort().forEach((n, i) => pos.set(n, { x: 20 + l * colW, y: 20 + i * rowH }));
-  const confirmed = new Set(ring.accounts.filter((a) => a.confirmed_mule).map((a) => a.account));
+  const confirmed = new Set((ring.accounts || []).filter((a) => a.confirmed_mule).map((a) => a.account));
   const maxAmt = Math.max(...edges.map((e) => e.amount));
   let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:${Math.min(W, 640)}px" role="img" aria-label="Money trail map">`;
+  svg += '<defs><marker id="rr-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/></marker></defs>';
   for (const e of edges) {
     const a = pos.get(e.from), b = pos.get(e.to);
-    svg += `<line x1="${a.x + 120}" y1="${a.y + 12}" x2="${b.x}" y2="${b.y + 12}" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="${1 + 4 * e.amount / maxAmt}"/>`;
-    svg += `<text x="${b.x - 6 - 0.2 * (b.x - a.x - 120)}" y="${b.y + 9 + 0.0 * (b.y - a.y)}" text-anchor="end" style="font-size:9px;paint-order:stroke;stroke:var(--card);stroke-width:3px">${esc(inr(e.amount))}</text>`;
+    svg += `<line x1="${a.x + 124}" y1="${a.y + 14}" x2="${b.x - 3}" y2="${b.y + 14}" stroke="var(--accent)" stroke-opacity="0.6" stroke-width="${1.2 + 3.5 * e.amount / maxAmt}" marker-end="url(#rr-arrow)"/>`;
+    svg += `<text x="${b.x - 10 - 0.2 * (b.x - a.x - 124)}" y="${b.y + 10}" text-anchor="end" style="font-size:9.5px;fill:var(--lime);paint-order:stroke;stroke:#070707;stroke-width:3px">${esc(inr(e.amount))}</text>`;
   }
   for (const n of nodes) {
     const p = pos.get(n);
     const sink = n.startsWith('CASHOUT:'), victim = !incoming.has(n);
     const stroke = confirmed.has(n) ? 'var(--bad)' : sink ? 'var(--mute)' : victim ? 'var(--line)' : 'var(--accent)';
+    const fill = confirmed.has(n) ? '#1f1016' : sink ? '#121212' : victim ? '#151515' : '#0d191c';
     const rawLabel = sink ? n.replace('CASHOUT:', 'cash-out ') : short(n);
-    svg += `<rect x="${p.x}" y="${p.y}" width="120" height="24" rx="6" fill="var(--card)" stroke="${stroke}" stroke-width="${confirmed.has(n) ? 2 : 1.2}"/><text x="${p.x + 60}" y="${p.y + 16}" text-anchor="middle">${esc(rawLabel.slice(0, 20))}</text>`;
+    svg += `<rect x="${p.x}" y="${p.y}" width="124" height="28" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${confirmed.has(n) ? 2 : 1.3}"/><text x="${p.x + 62}" y="${p.y + 18}" text-anchor="middle">${esc(rawLabel.slice(0, 20))}</text>`;
   }
   return svg + '</svg>';
+}
+
+function updateSummaryPanels(s) {
+  const cases = s.cases || [];
+  const totalLoss = cases.reduce((sum, c) => sum + (Number(c.amount_lost) || 0), 0);
+  const totalRecov = cases.reduce((sum, c) => sum + (Number(c.expected_recoverable) || 0), 0);
+  const verifiedCount = cases.filter((c) => c.verified === true).length;
+
+  setText('kpi-cases', String(cases.length));
+  setText('kpi-pending', `${s.submissions_pending} submission(s) waiting intake`);
+  setText('kpi-loss', inr(totalLoss));
+  setText('kpi-verified', `${verifiedCount} case(s) trail-verified`);
+  setText('kpi-recoverable', inr(totalRecov));
+  setText('kpi-freezes', `${s.freezes.length} freeze request(s) sent`);
+  setText('kpi-rings', String(s.rings.length));
+  setText('kpi-mules', `${s.confirmed_mules.length} confirmed mule account(s)`);
+
+  setText('cnt-cases', String(cases.length));
+  setText('cnt-rings', String(s.rings.length));
+  setText('cnt-freezes', String(s.freezes.length));
+  setText('cnt-claims', String(s.claims.length));
+  setText('cnt-other', String(s.packets.length + s.notifications.length + s.confirmed_mules.length));
+  setText('cnt-audit', String(s.audit.length));
+
+  const traceOn = cases.filter((c) => c.consent?.trace).length;
+  const shareOn = cases.filter((c) => c.consent?.share).length;
+  const linkOn = cases.filter((c) => c.consent?.link).length;
+  setText('consent-summary', cases.length ? `Trace ${traceOn}/${cases.length} · Share ${shareOn}/${cases.length} · Link ${linkOn}/${cases.length}` : 'No open cases yet');
+
+  const buckets = [
+    { label: 'Freeze / Complaint', color: 'var(--lime)', count: cases.filter((c) => c.stage === 'freeze_sent' || c.stage === 'complaint_filed').length },
+    { label: 'AI Traced / Linked / Read', color: 'var(--violet)', count: cases.filter((c) => c.stage === 'extracted' || c.stage === 'traced' || c.stage === 'linked').length },
+    { label: 'Intake / Needs Info', color: 'var(--amber)', count: cases.filter((c) => c.stage === 'received' || c.stage === 'waiting_for_victim').length },
+    { label: 'Consent Paused', color: 'var(--pink)', count: cases.filter((c) => c.stage === 'paused_consent_withdrawn').length },
+  ];
+  const total = cases.length || 1;
+  setHtml('stage-track', cases.length
+    ? buckets.filter((b) => b.count > 0).map((b) => `<div class="stage-seg" style="width:${(b.count / total * 100).toFixed(2)}%;background:${b.color}" title="${esc(b.label)}: ${b.count}"></div>`).join('')
+    : '<div class="stage-seg" style="width:100%;background:var(--line)"></div>');
+  setHtml('stage-legend', buckets.map((b) => `<span class="legend-item"><span class="swatch" style="color:${b.color};background:${b.color}"></span>${esc(b.label)}: <strong style="color:var(--ink)">${b.count}</strong></span>`).join(''));
 }
 
 let refreshing = false;
@@ -87,23 +470,81 @@ async function refresh() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const s = await res.json();
     const caseById = new Map(s.cases.map((c) => [c.case_id, c]));
+    const dot = $('live-dot');
+    if (dot) dot.className = 'dot dot-lime';
     $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString() + ` · ${s.submissions_pending} submissions waiting`;
+    updateSummaryPanels(s);
+
     $('cases').innerHTML = table(['Case', 'Victim', 'Loss', 'Stage', 'Ring', 'Consent', 'Top account to freeze', 'Expected recoverable', 'Checked'],
-      s.cases.map((c) => [c.case_id, esc(c.victim_display) + (c.assisted ? ' <span class="pill">assisted</span>' : ''), inr(c.amount_lost), `<span class="pill ${c.stage === 'waiting_for_victim' || c.stage.startsWith('paused') ? 'warn' : ''}">${esc(c.stage)}</span>${c.needs.length ? '<br><span class="mute">needs: ' + esc(c.needs.join(', ')) + '</span>' : ''}`, c.ring_id || '-', consentPills(c.consent), c.top_account ? '<code>' + esc(c.top_account) + '</code>' : '-', inr(c.expected_recoverable), c.verified ? '<span class="pill good">verified</span>' : '-']));
-    $('rings').innerHTML = s.rings.length ? s.rings.map((r) => `<h3 style="font-size:14px;margin:8px 0">${esc(r.ring_id)} <span class="pill warn">${esc(r.status)}</span> <span class="mute">${r.cases.length} cases</span></h3>
-      <div class="mute">Basis: ${esc(r.basis.map((b) => b.basis).join(' | '))}${r.withdrawn?.length ? ' · ' + r.withdrawn.length + ' case(s) withdrew link consent' : ''}</div>
-      ${graph(r)}
-      <div class="mute">Boxes with a blue outline are accounts seen in the trails; grey is a cash-out point; red outline means a confirmed mule.</div>`).join('<hr style="border:0;border-top:1px solid var(--line)">') : '<div class="empty">No rings proposed yet.</div>';
+      s.cases.map((c) => [
+        `<a class="case-link" href="/status.html?case=${esc(c.case_id)}">${esc(c.case_id)}</a>`,
+        esc(c.victim_display) + (c.assisted ? ' <span class="pill pill-cyan">assisted</span>' : ''),
+        `<span class="num">${inr(c.amount_lost)}</span>`,
+        `${stagePill(c.stage)}${c.needs.length ? '<br><span class="mute" style="font-size:12px">needs: ' + esc(c.needs.join(', ')) + '</span>' : ''}`,
+        c.ring_id ? `<span class="pill pill-violet">${esc(c.ring_id)}</span>` : '<span class="mute">-</span>',
+        consentPills(c.consent),
+        c.top_account ? '<code>' + esc(c.top_account) + '</code>' : '<span class="mute">-</span>',
+        `<span class="num">${inr(c.expected_recoverable)}</span>`,
+        c.verified ? '<span class="pill good">verified</span>' : '<span class="mute">-</span>',
+      ]), 'No cases opened yet.');
+
+    $('rings').innerHTML = s.rings.length ? s.rings.map((r) => `<article class="ring-card">
+      <div class="ring-head">
+        <div class="ring-title">
+          <span class="mono">${esc(r.ring_id)}</span>
+          <span class="pill warn">${esc(r.status)}</span>
+          <span class="pill pill-cyan">${r.cases.length} case(s)</span>
+          ${r.withdrawn?.length ? `<span class="pill bad">${r.withdrawn.length} withdrew link consent</span>` : ''}
+        </div>
+      </div>
+      <div class="ring-basis">Basis: ${esc(r.basis.map((b) => b.basis).join(' | '))}</div>
+      <div class="graph-frame">${graph(r)}</div>
+      <div class="graph-legend">
+        <span class="legend-item"><span class="swatch" style="color:var(--line)"></span>Victim origin</span>
+        <span class="legend-item"><span class="swatch" style="color:var(--accent)"></span>Account in trail</span>
+        <span class="legend-item"><span class="swatch" style="color:var(--mute)"></span>Cash-out point</span>
+        <span class="legend-item"><span class="swatch" style="color:var(--bad)"></span>Confirmed mule</span>
+      </div>
+    </article>`).join('') : '<div class="empty">No rings proposed yet.</div>';
+
     $('freezes').innerHTML = table(['Ref', 'Case', 'Account', 'Bank', 'At risk', 'Expected recoverable', 'Reason', 'Counter-evidence', 'Status'],
-      s.freezes.map((f) => [f.ref, f.case_id, '<code>' + esc(f.account) + '</code>', esc(f.bank), inr(f.amount_at_risk), inr(f.expected_recoverable), esc(f.reason), esc(f.counter_evidence || '-'), esc(f.status)]));
-    $('claims').innerHTML = table(['Case', 'Victim', 'Stage', 'Amount', 'Last note'], s.claims.map((c) => [esc(c.case_id), esc(c.victim || caseById.get(c.case_id)?.victim_display || ''), esc(c.status), inr(c.history.at(-1)?.amount), esc(c.history.at(-1)?.note || '')]));
+      s.freezes.map((f) => [
+        `<code>${esc(f.ref)}</code>`,
+        `<a class="case-link" href="/status.html?case=${esc(f.case_id)}">${esc(f.case_id)}</a>`,
+        '<code>' + esc(f.account) + '</code>',
+        esc(f.bank),
+        `<span class="num">${inr(f.amount_at_risk)}</span>`,
+        `<span class="num">${inr(f.expected_recoverable)}</span>`,
+        esc(f.reason),
+        f.counter_evidence ? `<span class="pill warn">${esc(f.counter_evidence)}</span>` : '<span class="mute">-</span>',
+        `<span class="pill good">${esc(f.status)}</span>`,
+      ]), 'No freeze requests sent yet.');
+
+    $('claims').innerHTML = table(['Case', 'Victim', 'Stage', 'Amount', 'Last note'],
+      s.claims.map((c) => [
+        `<a class="case-link" href="/status.html?case=${esc(c.case_id)}">${esc(c.case_id)}</a>`,
+        esc(c.victim || caseById.get(c.case_id)?.victim_display || ''),
+        `<span class="pill pill-cyan">${esc(c.status)}</span>`,
+        `<span class="num">${inr(c.history.at(-1)?.amount)}</span>`,
+        esc(c.history.at(-1)?.note || ''),
+      ]), 'No pooled recovery claims recorded yet.');
+
     $('other').innerHTML = table(['Type', 'Ref / case', 'When', 'Detail'], [
-      ...s.packets.map((p) => ['Complaint packet', p.ref + ' · ' + p.case_id, new Date(p.filed_at).toLocaleString(), esc(p.status)]),
-      ...s.notifications.map((n) => ['Ring notification', n.case_id, new Date(n.at).toLocaleString(), esc(n.message)]),
-      ...s.confirmed_mules.map((m) => ['Confirmed mule', esc(m.account), new Date(m.confirmed_at).toLocaleString(), esc(m.evidence)]),
-    ]);
-    $('audit').innerHTML = table(['Time', 'Actor', 'Action', 'Detail'], s.audit.slice().reverse().map((a) => [new Date(a.at).toLocaleTimeString(), esc(a.actor), esc(a.action), '<code>' + esc(JSON.stringify(Object.fromEntries(Object.entries(a).filter(([k]) => !['at', 'actor', 'action'].includes(k))))) + '</code>']));
+      ...s.packets.map((p) => ['<span class="pill good">Complaint packet</span>', `<code>${esc(p.ref)}</code> · ${esc(p.case_id)}`, esc(new Date(p.filed_at).toLocaleString()), esc(p.status)]),
+      ...s.notifications.map((n) => ['<span class="pill pill-violet">Ring notification</span>', esc(n.case_id), esc(new Date(n.at).toLocaleString()), esc(n.message)]),
+      ...s.confirmed_mules.map((m) => ['<span class="pill bad">Confirmed mule</span>', '<code>' + esc(m.account) + '</code>', esc(new Date(m.confirmed_at).toLocaleString()), esc(m.evidence)]),
+    ], 'No complaint packets, ring notices, or confirmed mules yet.');
+
+    $('audit').innerHTML = table(['Time', 'Actor', 'Action', 'Detail'],
+      s.audit.slice().reverse().map((a) => [
+        `<span class="mono" style="font-size:12px">${esc(new Date(a.at).toLocaleTimeString())}</span>`,
+        `<span class="pill ${a.actor === 'agent' ? 'pill-violet' : 'pill-cyan'}">${esc(a.actor)}</span>`,
+        esc(a.action),
+        '<code>' + esc(JSON.stringify(Object.fromEntries(Object.entries(a).filter(([k]) => !['at', 'actor', 'action'].includes(k))))) + '</code>',
+      ]), 'No audit entries yet.');
   } catch (err) {
+    const dot = $('live-dot');
+    if (dot) dot.className = 'dot dot-pink';
     $('updated').textContent = `Refresh failed (${err?.message || 'network error'}) — retrying…`;
   } finally {
     refreshing = false;

@@ -1,12 +1,411 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Recovery Ring</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:560px;margin:0 auto;padding:16px}a{display:block;padding:8px 0}</style></head>
-<body>
-<h1>Recovery Ring</h1>
-<p>Synthetic demo of a UPI fraud-ring tracing and recovery tool. All data is fake.</p>
-<a href="/submit.html">Victim form (works offline)</a>
-<a href="/status.html?case=CASE-001">Victim status page (example: CASE-001)</a>
-<a href="/dashboard.html">Officer dashboard</a>
-<p>Tool servers for the agent: <code>/ledger/mcp</code> and <code>/cases/mcp</code>.</p>
-</body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recovery Ring — UPI Fraud Investigation & Recovery Platform</title>
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 28px;
+    align-items: center;
+    padding: 20px 0 36px;
+  }
+  .hero h1 {
+    font-size: clamp(32px, 4.4vw, 50px);
+    font-weight: 750;
+    line-height: 1.07;
+    letter-spacing: -0.035em;
+    margin: 16px 0 14px;
+  }
+  .hero h1 .hl-lime {
+    color: var(--lime);
+  }
+  .hero-lead {
+    font-size: 16.5px;
+    color: var(--mute);
+    max-width: 58ch;
+    margin: 0 0 14px;
+  }
+  .hero-problem {
+    padding: 13px 15px;
+    border-radius: var(--radius-md);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--cyan);
+    font-size: 13.5px;
+    color: var(--mute);
+    margin: 0 0 24px;
+    max-width: 58ch;
+  }
+  .hero-problem strong {
+    color: var(--ink);
+  }
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+
+  /* Architecture Diagram Card */
+  .arch-card {
+    background: linear-gradient(180deg, #121212 0%, #0b0b0b 100%);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-xl);
+    padding: 20px;
+    box-shadow: var(--shadow-card);
+  }
+  .arch-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 16px;
+  }
+  .arch-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--mute);
+  }
+  .pipeline {
+    display: grid;
+    gap: 10px;
+  }
+  .pipe-node {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--card);
+    border: 1px solid var(--line);
+  }
+  .pipe-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .pipe-idx {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .pipe-node h3 {
+    font-size: 13.5px;
+    font-weight: 600;
+    margin: 0;
+  }
+  .pipe-node p {
+    font-size: 12px;
+    color: var(--mute);
+    margin: 2px 0 0;
+  }
+
+  /* Workflow Steps */
+  .section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin: 18px 0 18px;
+  }
+  .section-head h2 {
+    font-size: 23px;
+    font-weight: 700;
+  }
+  .step-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+  .step-card:hover {
+    border-color: var(--line-strong);
+    transform: translateY(-2px);
+  }
+  .step-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .step-num {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .step-card h3 {
+    font-size: 17px;
+    font-weight: 650;
+  }
+  .step-card p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--mute);
+    flex: 1;
+  }
+  .step-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    margin-top: 4px;
+  }
+
+  /* Portals Strip */
+  .portal-section {
+    margin-top: 32px;
+  }
+  .portal-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--bg-2);
+  }
+  .portal-card:hover {
+    border-color: var(--line-strong);
+  }
+  .mcp-bar {
+    margin-top: 24px;
+    padding: 14px 18px;
+    border-radius: var(--radius-md);
+    background: var(--card);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .mcp-endpoints {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 920px) {
+    .hero {
+      grid-template-columns: 1fr;
+      padding: 10px 0 24px;
+    }
+  }
+</style>
+</head>
+<body class="bg-grid">
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="8.5" stroke="#B7FF00" stroke-width="2" stroke-dasharray="36 12"/>
+          <circle cx="12" cy="12" r="3.5" stroke="#00E5FF" stroke-width="2"/>
+          <circle cx="18.5" cy="7.5" r="2" fill="#B7FF00"/>
+        </svg>
+      </span>
+      <span>Recovery Ring</span>
+      <span class="brand-tag">CodeRelay 5.0</span>
+    </a>
+    <nav class="nav" aria-label="Primary navigation">
+      <a class="nav-link" href="/" aria-current="page">Overview</a>
+      <a class="nav-link" href="/submit.html">Submit Report</a>
+      <a class="nav-link" href="/status.html?case=CASE-001">Case Status</a>
+      <a class="nav-link" href="/dashboard.html">Officer Dashboard</a>
+    </nav>
+  </div>
+</header>
+
+<main class="page-main">
+  <div class="container">
+    <section class="hero" aria-label="Introduction">
+      <div>
+        <span class="eyebrow"><span class="dot dot-lime"></span> Consent-Gated UPI Fraud Investigation</span>
+        <h1>Trace stolen UPI funds.<br><span class="hl-lime">Connect the ring</span> before funds vanish.</h1>
+        <p class="hero-lead">
+          Recovery Ring links fragmented victim fraud reports, performs consent-enforced ledger tracing, and scores mule accounts so officers can act fast with clear auditability.
+        </p>
+        <div class="hero-problem">
+          <strong>The problem:</strong> Organized scam networks rotate mule UPI IDs and split stolen money across multi-hop transfers within minutes, while victims submit incomplete details across different languages.
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-lime" href="/submit.html">Report a UPI fraud</a>
+          <a class="btn btn-secondary" href="/dashboard.html">Open officer dashboard</a>
+          <a class="btn btn-ghost" href="/status.html?case=CASE-001">Sample case: CASE-001</a>
+        </div>
+      </div>
+
+      <aside class="arch-card" aria-label="Investigation architecture overview">
+        <div class="arch-top">
+          <span class="arch-title">System Pipeline · Live Architecture</span>
+          <span class="pill pill-lime">Approval-Gated</span>
+        </div>
+        <div class="pipeline">
+          <div class="pipe-node">
+            <div class="pipe-left">
+              <span class="pipe-idx" style="background:rgba(0,229,255,0.12);color:var(--cyan);border:1px solid rgba(0,229,255,0.3)">01</span>
+              <div>
+                <h3>Multilingual Victim Intake</h3>
+                <p>Offline phone queue + idempotent delivery</p>
+              </div>
+            </div>
+            <span class="pill pill-cyan">/submit.html</span>
+          </div>
+          <div class="pipe-node">
+            <div class="pipe-left">
+              <span class="pipe-idx" style="background:rgba(168,85,247,0.14);color:#c084fc;border:1px solid rgba(168,85,247,0.32)">02</span>
+              <div>
+                <h3>FIFO Trace &amp; Ring Correlation</h3>
+                <p>Origin payment verification + script similarity</p>
+              </div>
+            </div>
+            <span class="pill pill-violet">AI + MCP</span>
+          </div>
+          <div class="pipe-node">
+            <div class="pipe-left">
+              <span class="pipe-idx" style="background:rgba(255,176,32,0.12);color:var(--amber);border:1px solid rgba(255,176,32,0.32)">03</span>
+              <div>
+                <h3>Granular Victim Consent Gate</h3>
+                <p>Trace, bank share, and ring link controls</p>
+              </div>
+            </div>
+            <span class="pill pill-amber">Revocable</span>
+          </div>
+          <div class="pipe-node">
+            <div class="pipe-left">
+              <span class="pipe-idx" style="background:rgba(183,255,0,0.12);color:var(--lime);border:1px solid rgba(183,255,0,0.32)">04</span>
+              <div>
+                <h3>Freeze Ranking &amp; Restitution Pool</h3>
+                <p>Counter-evidence check before bank action</p>
+              </div>
+            </div>
+            <span class="pill pill-lime">Human Sign-Off</span>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section aria-labelledby="workflow-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="workflow-heading">How Recovery Ring works</h2>
+          <p class="mute" style="margin:4px 0 0;font-size:14px">Three coordinated stages from victim report to human-approved bank escalation.</p>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <article class="card step-card">
+          <div class="step-top">
+            <span class="step-num pill-cyan">STEP 01</span>
+            <span class="pill">Victim Intake</span>
+          </div>
+          <h3>1. Report fraud</h3>
+          <p>
+            Victims or helpers submit a report in English, বাংলা, or हिन्दी. If mobile connectivity fails, reports queue locally and send automatically without duplicates when back online.
+          </p>
+          <a class="step-link" href="/submit.html">Open victim report form &rarr;</a>
+        </article>
+
+        <article class="card step-card">
+          <div class="step-top">
+            <span class="step-num pill-violet">STEP 02</span>
+            <span class="pill pill-violet">AI &amp; Ledger Trace</span>
+          </div>
+          <h3>2. Investigate and trace funds</h3>
+          <p>
+            Only when trace consent is active, the investigator confirms the origin UTR, traces outbound transfers across accounts, checks counter-evidence, and links connected cases into a suspected ring.
+          </p>
+          <a class="step-link" href="/status.html?case=CASE-001">Inspect victim status view &rarr;</a>
+        </article>
+
+        <article class="card step-card">
+          <div class="step-top">
+            <span class="step-num pill-lime">STEP 03</span>
+            <span class="pill pill-lime">Officer Review</span>
+          </div>
+          <h3>3. Support recovery decisions</h3>
+          <p>
+            Officers review ring graphs, ranked accounts by expected recoverable balance, pooled restitution shares, and audit history before approving freeze requests or complaint packets.
+          </p>
+          <a class="step-link" href="/dashboard.html">Launch command dashboard &rarr;</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="portal-section" aria-labelledby="portals-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="portals-heading">Workspace portals</h2>
+          <p class="mute" style="margin:4px 0 0;font-size:14px">Choose a role-specific interface to explore the workflow.</p>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <a class="card portal-card" href="/submit.html">
+          <div class="step-top">
+            <strong style="color:var(--ink);font-size:15.5px">Victim Submission Form</strong>
+            <span class="pill pill-cyan">Offline-Ready</span>
+          </div>
+          <span class="mute" style="font-size:13.5px">Plain-language reporting with consent choices and local retry protection.</span>
+        </a>
+
+        <a class="card portal-card" href="/status.html?case=CASE-001">
+          <div class="step-top">
+            <strong style="color:var(--ink);font-size:15.5px">Case Status &amp; Consent</strong>
+            <span class="pill pill-amber">Example: CASE-001</span>
+          </div>
+          <span class="mute" style="font-size:13.5px">Live progress milestones, missing-info prompts, and instant consent toggles.</span>
+        </a>
+
+        <a class="card portal-card" href="/dashboard.html">
+          <div class="step-top">
+            <strong style="color:var(--ink);font-size:15.5px">Officer Command Center</strong>
+            <span class="pill pill-lime">Live Refresh</span>
+          </div>
+          <span class="mute" style="font-size:13.5px">Cases, suspected fraud-ring trail maps, freeze queues, pooled claims, and audit log.</span>
+        </a>
+      </div>
+
+      <div class="mcp-bar">
+        <span>Agent investigation services connected via Model Context Protocol (MCP):</span>
+        <div class="mcp-endpoints">
+          <code>/ledger/mcp</code>
+          <code>/cases/mcp</code>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <span>Recovery Ring · Synthetic demonstration using fake transaction and case data for CodeRelay 5.0. Do not enter real financial details.</span>
+    <div class="footer-links">
+      <a href="/submit.html">Submit Report</a>
+      <a href="/status.html?case=CASE-001">Case Status</a>
+      <a href="/dashboard.html">Officer Dashboard</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

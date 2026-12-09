@@ -4,10 +4,14 @@
   "description": "Synthetic UPI fraud-ring tracing and recovery tool servers for a TrueForge agent",
   "type": "module",
   "scripts": {
-    "generate": "node src/data/generate.mjs",
+    "generate": "node src/data/generateDemo.mjs",
     "seed": "node src/data/seed.mjs",
     "start": "node src/server.mjs",
-    "test": "node --test"
+    "test": "node --test tests/libs.test.mjs tests/e2e.test.mjs",
+    "eval:generate": "node scripts/eval.mjs generate",
+    "eval:seed": "node scripts/eval.mjs seed",
+    "eval:start": "node scripts/eval.mjs start",
+    "eval:test": "node scripts/eval.mjs test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

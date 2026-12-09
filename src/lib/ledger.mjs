@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const defaultPath = path.resolve(here, '../../data/ledger.json');
+const defaultPath = path.resolve(here, '../../data/demo/ledger.json');
 
 let cache = null;
 let cachePath = null;

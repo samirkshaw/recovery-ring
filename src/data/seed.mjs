@@ -1,32 +1,36 @@
 // Resets the case store and loads the synthetic victim submissions as "pending".
+// Default uses the public demo dataset under data/demo/.
 // Run: npm run seed   (also runs automatically the first time the server starts)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, save, reset, initializeStore, flushStore, closeStore } from '../lib/store.mjs';
-import { generate } from './generate.mjs';
+import { generateDemo } from './generateDemo.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = path.resolve(here, '../../data');
+const demoDir = path.resolve(here, '../../data/demo');
+const defaultLedgerFile = path.join(demoDir, 'ledger.json');
+const defaultSubsFile = path.join(demoDir, 'submissions.json');
 
 export function ensureData() {
-  const ledger = path.join(dataDir, 'ledger.json');
-  if (!fs.existsSync(ledger)) {
-    const { ledger: l, truth, submissions } = generate();
-    fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(ledger, JSON.stringify(l, null, 1));
-    fs.writeFileSync(path.join(dataDir, 'truth.json'), JSON.stringify(truth, null, 1));
-    fs.writeFileSync(path.join(dataDir, 'submissions.json'), JSON.stringify(submissions, null, 1));
+  const targetLedger = process.env.LEDGER_PATH ? path.resolve(process.env.LEDGER_PATH) : defaultLedgerFile;
+  if (fs.existsSync(targetLedger)) return;
+  if (process.env.LEDGER_PATH) {
+    throw new Error(`Configured LEDGER_PATH does not exist: ${targetLedger}`);
   }
+  const { ledger: l, submissions } = generateDemo();
+  fs.mkdirSync(demoDir, { recursive: true });
+  fs.writeFileSync(defaultLedgerFile, JSON.stringify(l, null, 1));
+  fs.writeFileSync(defaultSubsFile, JSON.stringify(submissions, null, 1));
 }
 
-export function seedStore(subsFile = path.join(dataDir, 'submissions.json')) {
+export function seedStore(subsFile = process.env.SUBMISSIONS_PATH || defaultSubsFile) {
   ensureData();
   reset();
   const subs = JSON.parse(fs.readFileSync(subsFile, 'utf8'));
   const d = db();
   for (const s of subs) {
-    const { victim_ref, ...rest } = s; // the hidden label is not part of what a victim submits
+    const { victim_ref, ...rest } = s; // strip optional eval-only label when seeding
     d.submissions[s.submission_id] = { ...rest, status: 'pending', received_at: new Date().toISOString() };
   }
   save();

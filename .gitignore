@@ -8,3 +8,10 @@ data/store.json
 
 dash.png
 status.png
+
+# Local private evaluation dataset and tests (kept local, excluded from public repo)
+data/truth.json
+data/ledger.json
+data/submissions.json
+src/data/generate.mjs
+eval/
