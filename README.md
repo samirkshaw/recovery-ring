@@ -19,6 +19,7 @@
 
 - [Problem Statement & Motivation](#problem-statement--motivation)
 - [What Recovery Ring Does](#what-recovery-ring-does)
+- [Live Demo (CodeRelay 5.0)](#live-demo-coderelay-50)
 - [Key Features](#key-features)
 - [Architecture Overview](#architecture-overview)
 - [Technology Stack](#technology-stack)
@@ -55,6 +56,29 @@ Recovery Ring combines a Node.js web portal, two Streamable HTTP MCP servers (`/
 4. **Traces funds server-side** using First-In, First-Out (FIFO) lot accounting and computes exponential-decay recoverability rankings with merchant counter-evidence signals.
 5. **Correlates related cases** into suspected fraud rings using exact shared identifiers (strong links) vs. scam-script cosine similarity (weak links flagged for officer review).
 6. **Supports human-reviewed actions**—marking irreversible MCP tools with `destructiveHint: true` so compatible MCP clients (like TrueForge) pause for officer sign-off in chat before simulated freeze requests, complaint packets, ring notifications, or mule confirmations are recorded—and visualizes progress on a live Officer Dashboard (`/dashboard.html`) and Victim Status page (`/status.html`).
+
+
+## Live Demo (CodeRelay 5.0)
+
+The hosted demonstration is split across the public Recovery Ring web application, its backend, and a saved TrueForge agent.
+
+| Component | Live URL | Purpose |
+| :--- | :--- | :--- |
+| **Frontend** | https://recovery-ring.vercel.app/ | Public overview and entry point for the victim and officer portals. |
+| **Victim Report Form** | https://recovery-ring.vercel.app/submit.html | Submit a synthetic UPI-fraud report. |
+| **Officer Dashboard** | https://recovery-ring.vercel.app/dashboard.html | View submissions, cases, investigation progress, and the audit log. |
+| **Backend Health** | https://recovery-ring.onrender.com/healthz | Check whether the backend service is responding. |
+| **Cases MCP Server** | https://recovery-ring.onrender.com/cases/mcp | Streamable HTTP MCP endpoint for case intake and investigation workflow tools. |
+| **Ledger MCP Server** | https://recovery-ring.onrender.com/ledger/mcp | Streamable HTTP MCP endpoint for synthetic-ledger lookup, tracing, and recoverability tools. |
+| **TrueForge Investigation Agent** | https://proxy-production-bd90f5d6.up.railway.app/agents/recovery-ring-financial-investigation-agent | Open the saved Recovery Ring investigation agent. |
+
+### Judge access
+
+- The saved TrueForge agent is protected by a **Basic Auth** login prompt. Judge-demo credentials are shared separately in the presentation/demo handout; passwords are intentionally not published in this repository.
+- The frontend is publicly accessible. The backend REST and MCP endpoints currently do **not** enforce API authentication or rate limiting; do not submit real personal, banking, or victim information.
+- The Render free service may sleep when idle. The first backend request after inactivity can take longer while the service wakes.
+- The hosted backend uses the existing Supabase-backed demo state. **Do not run `npm run seed` or reset scripts against the hosted database.** Those commands are for local development/evaluation only.
+
 
 ---
 
@@ -246,7 +270,7 @@ recovery-ring/
 ### 1. Run Locally (JSON File Store)
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/samirkshaw/recovery-ring.git
 cd recovery-ring
 npm install
 npm run seed
@@ -290,10 +314,16 @@ Then open `http://localhost:8790` and configure the agent:
 5. **Runtime Config:** Enable **Dynamic sub-agents** (`Extractor`, `Tracer`, `Linker`, `Drafter`).
 6. **Start a chat:** `"Open the pending reports, trace each one, and tell me which accounts to freeze first."`
 
-### 3. Hosted Competition Demo (Render + Supabase Persistence)
+### 3. Hosted Competition Demo (Vercel + Render + Supabase + TrueForge)
 
 > [!WARNING]
-> This hosted configuration is intended **only for the CodeRelay 5.0 synthetic demonstration**, not for production workloads. Endpoints remain unauthenticated and single-instance only.
+> This hosted configuration is intended **only for the CodeRelay 5.0 synthetic demonstration**, not for production workloads. The TrueForge web interface is protected by Basic Auth, but the Recovery Ring REST and MCP endpoints remain unauthenticated and the backend is intended to run as a single instance.
+
+**Current hosted services**
+- Frontend: [Vercel](https://recovery-ring.vercel.app/)
+- Backend and MCP servers: [Render](https://recovery-ring.onrender.com/)
+- Persistent state: Supabase PostgreSQL (`public.recovery_ring_state`)
+- Saved investigation agent: [Open Recovery Ring Agent](https://proxy-production-bd90f5d6.up.railway.app/agents/recovery-ring-financial-investigation-agent) (Basic Auth required)
 
 When `DATABASE_URL` is set, Recovery Ring loads and persists its singleton JSONB state in PostgreSQL (`public.recovery_ring_state`) instead of `data/store.json`:
 
